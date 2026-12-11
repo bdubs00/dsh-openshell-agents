@@ -43,7 +43,7 @@ const h = React.createElement;
 const PANEL_ID = "agents";
 const PANEL_ORDER = -10;
 const NS = "dsh-openshell-agents";
-const STYLE_ID = "dsh-os-agents-ui-style-v3";
+const STYLE_ID = "dsh-os-agents-ui-style-v31";
 const API_PREFIX = "/api/dsh-openshell-agents";
 const PRESET_PREFIX = "agent:";
 const MUTATION_HEADERS: Record<string, string> = {
@@ -119,10 +119,10 @@ const CSS = `
 [data-platform="darwin"] .dsh-ag-heading{padding-top:calc(28px + var(--dsh-frame-top-clearance,0px))}
 .dsh-ag-heading h1{flex:0 1 auto;min-width:0;max-width:100%;margin:0;font-size:20px;line-height:28px;font-weight:500}
 .dsh-ag-creation-actions{display:flex;flex:none;align-items:center;gap:12px;white-space:nowrap}
-.dsh-ag-header-action{height:32px;font-size:13px;line-height:20px;padding:0 12px;border-radius:var(--dsw-radius-md)}
+.dsh-ag-page button.dsh-ag-header-action{height:32px;font-size:13px;line-height:20px;padding:0 12px;border-radius:var(--dsw-radius-md)}
 .dsh-ag-create-group{display:inline-flex;align-items:stretch}
-.dsh-ag-create-primary{border-top-right-radius:0;border-bottom-right-radius:0}
-.dsh-ag-create-more{height:32px;width:32px;padding:0;border-radius:0 var(--dsw-radius-md) var(--dsw-radius-md) 0;border-left:0.5px solid color-mix(in srgb,var(--dsw-alias-label-primary-foreground) 30%,transparent)}
+.dsh-ag-page button.dsh-ag-create-primary{border-top-right-radius:0;border-bottom-right-radius:0}
+.dsh-ag-page button.dsh-ag-create-more{height:32px;width:32px;min-width:32px;padding:0;border-radius:0 var(--dsw-radius-md) var(--dsw-radius-md) 0;border-left:0.5px solid color-mix(in srgb,var(--dsw-alias-label-primary-foreground) 30%,transparent)}
 .dsh-ag-create-menu [role="menuitem"]{gap:10px;padding:6px 12px}
 
 .dsh-ag-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:14px}
@@ -141,10 +141,10 @@ const CSS = `
 .dsh-ag-search-field input::placeholder{color:var(--dsw-alias-label-tertiary)}
 .dsh-ag-search-field input:focus-visible{outline:none}
 .dsh-ag-search-field input::-webkit-search-cancel-button{display:none}
-.dsh-ag-search-clear{flex:none;width:28px;height:28px;margin-right:-6px;padding:0;color:var(--dsw-alias-label-tertiary)}
-.dsh-ag-search-clear svg{width:14px;height:14px}
-.dsh-ag-catalog-more{width:var(--ag-search-h);height:var(--ag-search-h);padding:0}
-.dsh-ag-catalog-more[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-ag-page button.dsh-ag-search-clear{flex:none;width:28px;min-width:28px;height:28px;margin-right:-6px;padding:0;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-page button.dsh-ag-search-clear svg{width:14px;height:14px}
+.dsh-ag-page button.dsh-ag-catalog-more{flex:none;width:var(--ag-search-h);min-width:var(--ag-search-h);height:var(--ag-search-h);padding:0}
+.dsh-ag-page button.dsh-ag-catalog-more[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}
 
 .dsh-ag-notice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px;margin:0 0 16px;padding:10px 14px;border-radius:var(--dsw-radius-lg);background:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px}
 .dsh-ag-notice-err{color:var(--dsw-alias-state-error-primary)}
@@ -152,24 +152,24 @@ const CSS = `
 
 .dsh-ag-list{display:flex;flex-direction:column;flex:1 0 auto}
 .dsh-ag-list-rows{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
-.dsh-ag-row-item{position:relative;display:flex;align-items:center}
-.dsh-ag-row{display:flex;align-items:flex-start;justify-content:flex-start;gap:12px;width:100%;height:auto;padding:8px;padding-right:40px;border-radius:var(--dsw-radius-lg);text-align:left;white-space:normal}
-@media (hover:hover){.dsh-ag-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}
-.dsh-ag-row-selected{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-ag-row-item{position:relative;display:flex;align-items:stretch}
+.dsh-ag-page button.dsh-ag-row{display:flex;align-items:flex-start;justify-content:flex-start;gap:12px;width:100%;height:auto;min-height:0;padding:10px 44px 10px 10px;border-radius:var(--dsw-radius-lg);text-align:left;white-space:normal;background:transparent}
+@media (hover:hover){.dsh-ag-page .dsh-ag-row-item:hover button.dsh-ag-row,.dsh-ag-page button.dsh-ag-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-ag-page button.dsh-ag-row.dsh-ag-row-selected{background:var(--dsw-alias-interactive-bg-hover)}
 .dsh-ag-row-glyph{flex:none;width:16px;height:20px;margin-top:2px;color:var(--dsw-alias-label-tertiary)}
 .dsh-ag-row-content{display:flex;flex:1;flex-direction:column;min-width:0}
-.dsh-ag-row-title{overflow:hidden;font-weight:500;line-height:23px;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ag-row-title{overflow:hidden;font-size:14px;font-weight:500;line-height:23px;text-overflow:ellipsis;white-space:nowrap}
 .dsh-ag-row-summary{display:block;margin-top:2px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:21px;overflow-wrap:anywhere}
 .dsh-ag-meta{color:inherit;font-size:13px;line-height:21px}
 .dsh-ag-meta + .dsh-ag-meta::before{content:" · ";padding:0 2px}
-.dsh-ag-row-dim .dsh-ag-row-title{color:var(--dsw-alias-label-tertiary)}
-.dsh-ag-row-dim .dsh-ag-row-summary{color:var(--dsw-alias-label-caption)}
-@media (hover:hover){.dsh-ag-row-dim:hover .dsh-ag-row-title{color:inherit}.dsh-ag-row-dim:hover .dsh-ag-row-summary{color:var(--dsw-alias-label-tertiary)}}
-.dsh-ag-row-dim.dsh-ag-row-selected .dsh-ag-row-title{color:inherit}
-.dsh-ag-row-dim.dsh-ag-row-selected .dsh-ag-row-summary{color:var(--dsw-alias-label-tertiary)}
-.dsh-ag-row-quick{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:28px;height:28px;padding:0;color:var(--dsw-alias-label-tertiary);opacity:0;transition:opacity 0.12s}
-.dsh-ag-row-item:hover .dsh-ag-row-quick,.dsh-ag-row-item:focus-within .dsh-ag-row-quick{opacity:1}
-@media (hover:none){.dsh-ag-row-quick{opacity:1}}
+.dsh-ag-page button.dsh-ag-row-dim .dsh-ag-row-title{color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-page button.dsh-ag-row-dim .dsh-ag-row-summary{color:var(--dsw-alias-label-caption)}
+@media (hover:hover){.dsh-ag-page .dsh-ag-row-item:hover button.dsh-ag-row-dim .dsh-ag-row-title,.dsh-ag-page button.dsh-ag-row-dim:hover .dsh-ag-row-title{color:inherit}.dsh-ag-page .dsh-ag-row-item:hover button.dsh-ag-row-dim .dsh-ag-row-summary,.dsh-ag-page button.dsh-ag-row-dim:hover .dsh-ag-row-summary{color:var(--dsw-alias-label-tertiary)}}
+.dsh-ag-page button.dsh-ag-row-dim.dsh-ag-row-selected .dsh-ag-row-title{color:inherit}
+.dsh-ag-page button.dsh-ag-row-dim.dsh-ag-row-selected .dsh-ag-row-summary{color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-page button.dsh-ag-row-quick{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:28px;min-width:28px;height:28px;padding:0;color:var(--dsw-alias-label-tertiary);opacity:0;transition:opacity 0.12s}
+.dsh-ag-row-item:hover button.dsh-ag-row-quick,.dsh-ag-row-item:focus-within button.dsh-ag-row-quick{opacity:1}
+@media (hover:none){.dsh-ag-page button.dsh-ag-row-quick{opacity:1}}
 
 .dsh-ag-empty{display:flex;align-items:center;flex-direction:column;padding:48px 20px;text-align:center;color:var(--dsw-alias-label-tertiary);font-size:14px}
 .dsh-ag-empty-glyph{margin-bottom:12px;color:var(--dsw-alias-label-caption)}
@@ -180,7 +180,7 @@ const CSS = `
 .dsh-ag-recs-heading{margin:0 0 6px;padding:0 12px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;font-weight:500}
 .dsh-ag-rec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin:0;padding:0;list-style:none}
 @container (max-width:600px){.dsh-ag-rec-grid{grid-template-columns:minmax(0,1fr)}}
-.dsh-ag-rec{display:flex;align-items:flex-start;justify-content:flex-start;gap:14px;width:100%;height:auto;padding:12px;border-radius:var(--dsw-radius-lg);text-align:left;white-space:normal}
+.dsh-ag-page button.dsh-ag-rec{display:flex;align-items:flex-start;justify-content:flex-start;gap:14px;width:100%;height:auto;padding:12px;border-radius:var(--dsw-radius-lg);text-align:left;white-space:normal}
 .dsh-ag-rec-tile{display:flex;flex:none;align-items:center;justify-content:center;width:40px;height:40px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-illustration-background,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-business-primary)}
 .dsh-ag-rec-body{display:flex;flex-direction:column;flex:1;min-width:0}
 .dsh-ag-rec-title{font-weight:500;line-height:22px;color:var(--dsw-alias-label-primary)}
@@ -198,7 +198,7 @@ const CSS = `
 .dsh-ag-detail-tab[aria-selected="true"]{color:var(--dsw-alias-state-business-primary)}
 .dsh-ag-detail-tab[aria-selected="true"]::after{background:var(--dsw-alias-state-business-primary)}
 .dsh-ag-detail-actions{display:flex;flex:none;align-items:center;gap:4px;margin-right:-8px}
-.dsh-ag-detail-icon-btn{flex:none;width:28px;height:28px;padding:0;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-page button.dsh-ag-detail-icon-btn{flex:none;width:28px;min-width:28px;height:28px;padding:0;color:var(--dsw-alias-label-tertiary)}
 .dsh-ag-detail-scroll{flex:1;min-height:0;overflow:auto;padding:24px var(--detail-gutter) 28px;scrollbar-gutter:stable;--dsh-scrollbar-width:9px;--dsh-scrollbar-thumb-border:2px}
 .dsh-ag-detail-name{margin:0 0 4px;font-size:20px;line-height:28px;font-weight:500;overflow-wrap:anywhere}
 .dsh-ag-detail-sub{margin:0 0 16px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px}
@@ -215,7 +215,7 @@ const CSS = `
 .dsh-ag-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 
 .dsh-ag-sub-rows{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
-.dsh-ag-sub-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;height:auto;padding:7px 8px;border-radius:var(--dsw-radius-md);text-align:left;font-size:13px;line-height:20px}
+.dsh-ag-page button.dsh-ag-sub-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;height:auto;padding:7px 8px;border-radius:var(--dsw-radius-md);text-align:left;font-size:13px;line-height:20px}
 .dsh-ag-sub-row-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}
 .dsh-ag-sub-row-meta{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px}
 
@@ -243,7 +243,7 @@ const CSS = `
 
 .dsh-ag-modal-form{display:grid;gap:16px}
 .dsh-ag-modal-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
-.dsh-ag-delete-btn{color:var(--dsw-alias-state-error-primary);--dsh-button-outline-color:var(--dsw-alias-state-error-primary)}
+.dsh-ag-modal-actions button.dsh-ag-delete-btn{color:var(--dsw-alias-state-error-primary);--dsh-button-outline-color:var(--dsw-alias-state-error-primary)}
 .dsh-ag-check-row{display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13.5px;line-height:20px}
 .dsh-ag-check-row input{margin-top:3px}
 .dsh-ag-roster-box{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-lg);border:0.5px solid var(--dsw-alias-border-l3)}
@@ -1712,7 +1712,7 @@ function AgentsPanel(props: {
               { className: "dsh-ag-search-field" },
               h(Input, {
                 type: "search",
-                icon: h(IconSearchOutlineRegular, null),
+                icon: h(IconSearchOutlineRegular, { size: 14 }),
                 "aria-label": "Search agents",
                 placeholder: "Search agents",
                 value: search,
@@ -1727,7 +1727,7 @@ function AgentsPanel(props: {
                       "aria-label": "Clear search",
                       onClick: () => setSearch(""),
                     },
-                    h(IconCloseOutlineRegular, null)
+                    h(IconCloseOutlineRegular, { size: 14 })
                   )
                 : null
             ),
@@ -1751,7 +1751,7 @@ function AgentsPanel(props: {
                       "aria-expanded": moreMenuOpen,
                       onClick: () => setMoreMenuOpen((v) => !v),
                     },
-                    h(IconEllipsisOutlineRegular, null)
+                    h(IconEllipsisOutlineRegular, { size: 16 })
                   )
                 ),
               },
@@ -1906,7 +1906,7 @@ function AgentsPanel(props: {
                               "span",
                               { className: "dsh-ag-row-summary" },
                               h("span", { className: "dsh-ag-meta" }, statusText(agent.status)),
-                              h("span", { className: "dsh-ag-meta dsh-ag-mono" }, agent.sandboxName),
+                              h("span", { className: "dsh-ag-meta" }, h("span", { className: "dsh-ag-mono" }, agent.sandboxName)),
                               h("span", { className: "dsh-ag-meta" }, networkShortLabel(agent)),
                               h("span", { className: "dsh-ag-meta" }, agent.autoApprove ? "Auto-approve" : "Ask before edits"),
                               agent.schedules.length > 0

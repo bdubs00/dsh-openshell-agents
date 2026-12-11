@@ -294,7 +294,7 @@ export class OpenShellManager {
     }
     try {
       const { stdout, stderr } = await this.runCli(
-        ["logs", sbName, "--tail", String(Math.max(10, Math.min(500, tail)))],
+        ["logs", "-n", String(Math.max(10, Math.min(500, tail))), sbName],
         15_000
       );
       return (stdout || stderr || "").trim() || "(No recent activity logs.)";
