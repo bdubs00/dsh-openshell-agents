@@ -1,8 +1,14 @@
-import type { AgentDefinition, NetworkAccessMode, NetworkPreset } from "./types.js";
+import type { NetworkAccessMode, NetworkPreset } from "./types.js";
 
 export interface DomainEndpoint {
   host: string;
   port: number;
+}
+
+export interface PolicyNetworkShape {
+  networkPreset: NetworkPreset;
+  networkAccess: NetworkAccessMode;
+  customDomains: readonly string[];
 }
 
 export const DEV_PRESET_DOMAINS: readonly string[] = [
@@ -79,7 +85,6 @@ export function parseDomainEntry(raw: string): DomainEndpoint {
   for (let i = 0; i < labels.length - 1; i++) {
     const label = labels[i];
     if (label === "*") {
-      // Single-label wildcard allowed (e.g. *.example.com)
       continue;
     }
     if (label === "**") {
@@ -127,7 +132,6 @@ export function resolveEffectiveEndpoints(
   } else if (preset === "custom") {
     rawList.push(...customDomains);
   }
-  // For "offline", always return empty list regardless of saved customDomains.
   const seen = new Set<string>();
   const endpoints: DomainEndpoint[] = [];
   for (const item of rawList) {
@@ -156,9 +160,7 @@ function policyRuleKey(ep: DomainEndpoint, idx: number): string {
   return `allow_${safe || "host"}_${ep.port}_${idx}`;
 }
 
-export function buildOpenShellPolicyYaml(
-  agent: Pick<AgentDefinition, "networkPreset" | "networkAccess" | "customDomains">
-): string {
+export function buildOpenShellPolicyYaml(policy: PolicyNetworkShape): string {
   const lines: string[] = [
     "version: 1",
     "filesystem_policy:",
@@ -181,9 +183,9 @@ export function buildOpenShellPolicyYaml(
     "  compatibility: best_effort",
   ];
 
-  const endpoints = resolveEffectiveEndpoints(agent.networkPreset, agent.customDomains);
+  const endpoints = resolveEffectiveEndpoints(policy.networkPreset, policy.customDomains);
   if (endpoints.length > 0) {
-    const access: NetworkAccessMode = agent.networkAccess === "full" ? "full" : "read-only";
+    const access: NetworkAccessMode = policy.networkAccess === "full" ? "full" : "read-only";
     lines.push("network_policies:");
     endpoints.forEach((ep, idx) => {
       const ruleName = policyRuleKey(ep, idx);

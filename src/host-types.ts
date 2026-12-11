@@ -63,6 +63,8 @@ export interface SessionLike {
   };
   readonly events?: readonly SessionEventLike[];
   snapshotEvents?(fromSeq?: number, toSeqExclusive?: number): readonly SessionEventLike[];
+  /** Header of the latest recorded model request; undefined until the first request. */
+  requestHeader?(): unknown;
   append(type: string, data: unknown): unknown;
   flush?(): Promise<void>;
 }
@@ -90,6 +92,11 @@ export interface AgentLike {
   readonly ctx: HostContext;
   whenIdle(): Promise<void>;
   cancel(cause: string, options?: { keepInbox?: boolean }): void;
+  /** Durable model selection for future steps of this Agent. */
+  readonly model?: {
+    current(): { readonly provider: string; readonly model: string; readonly reasoningEffort?: string } | undefined;
+    select(selection: { provider: string; model: string; reasoningEffort?: string }): void;
+  };
   prompt?(message: unknown): void;
   send?(message: unknown, target: "next-turn" | "next-step", wakeup: boolean): void;
 }
@@ -121,8 +128,8 @@ export interface ScheduleServiceLike {
     readonly timing: Record<string, unknown>;
     readonly target?:
       | { readonly kind: "session"; readonly sessionId: string }
-      | { readonly kind: "new_once"; readonly create?: { readonly cwd?: string } }
-      | { readonly kind: "new"; readonly create?: { readonly cwd?: string } };
+      | { readonly kind: "new_once"; readonly create?: { readonly cwd?: string; readonly agentPreset?: string } }
+      | { readonly kind: "new"; readonly create?: { readonly cwd?: string; readonly agentPreset?: string } };
   }): Promise<any>;
   list(request?: { active?: boolean; limit?: number; offset?: number }): Promise<{
     readonly items: readonly any[];
@@ -187,6 +194,12 @@ export interface ConnectionFetchRegistration {
   fetch(req: Request): Promise<Response> | Response;
 }
 
+/** Subset of the DSH LLM service that lists advertised models. */
+export interface LlmCatalogLike {
+  listProviders?(): readonly { readonly id?: string; readonly name?: string; readonly displayName?: string }[];
+  listModels?(provider: string): Promise<readonly { readonly provider: string; readonly id: string; readonly name: string }[]>;
+}
+
 export interface HostContext {
   logger?: Logger;
   environments?: EnvironmentRegistry;
@@ -214,6 +227,10 @@ export interface HostContext {
   agentPresets?: AgentPresetRegistryLike;
   agentTeams?: AgentTeamServiceLike;
   mcpManager?: McpManagerServiceLike;
+  llm?: LlmCatalogLike;
+  agentDefaultModel?: {
+    currentSelection(): { readonly provider: string; readonly model: string; readonly reasoningEffort?: string };
+  };
   extend?(meta: Record<string, unknown>): HostContext;
   connection?: {
     fetch?: {

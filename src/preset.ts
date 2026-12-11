@@ -1,8 +1,7 @@
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { sandboxNameFor } from "./store.js";
-import type { AgentDefinition } from "./types.js";
+import type { AgentPersona } from "./types.js";
 
 export const PRESET_PREFIX = "agent:";
 
@@ -48,23 +47,21 @@ function resolveAgentPresetSkillsDir(webAppBaseUrl: string): string | undefined 
 }
 
 /**
- * Build a full `standard`-equivalent plugin composition for an OpenShell specialist Agent Preset.
- * Each Agent Preset carries the exact core DSH toolset (bash, fs, fs-search, jobs, schedule, skills,
- * goal, plan-mode, compaction, subagents, ask-user, todo, web, present, document) while our Host hook
- * binds its execution environment transparently to its isolated OpenShell sandbox (`/workspace`).
+ * Build a full `standard`-equivalent plugin composition for an Agent Persona Preset.
+ * Each Persona carries the full core DSH toolset while our Host runtime binds its execution
+ * transparently to the active Workspace's OpenShell sandbox (`/workspace`).
  */
-export function buildPresetPluginsForAgent(
-  agent: AgentDefinition,
+export function buildPresetPluginsForPersona(
+  persona: AgentPersona,
   webAppBaseUrl: string
 ): readonly Record<string, unknown>[] {
   const skillsDir = resolveAgentPresetSkillsDir(webAppBaseUrl);
   const isWin = process.platform === "win32";
-  const sbName = sandboxNameFor(agent.id);
 
   const personaPrefix = [
-    `You are "${agent.name}" (agent id: ${agent.id}, sandbox: ${sbName}), a specialist coding and research agent powered by the {{model}} model.`,
-    agent.description ? `Role: ${agent.description}` : "",
-    "Your file and shell tools execute inside your isolated persistent Linux workspace at `/workspace` (Node 24, Python 3/uv, Go, git, gh, ripgrep, jq, sqlite3, build-essential).",
+    `You are "${persona.name}" (specialist persona: @${persona.id}), a specialist coding and research agent powered by the {{model}} model.`,
+    persona.description ? `Role: ${persona.description}` : "",
+    "Your file and shell tools execute inside the active Workspace's isolated OpenShell Linux environment (`/workspace`), which persists and syncs automatically with the user's workspace folder.",
   ]
     .filter(Boolean)
     .join(" ");
@@ -189,3 +186,6 @@ export function buildPresetPluginsForAgent(
 
   return plugins;
 }
+
+/** Backwards-compatible alias */
+export const buildPresetPluginsForAgent = buildPresetPluginsForPersona;

@@ -10,6 +10,7 @@ await build({
     "src/index.ts",
     "src/types.ts",
     "src/store.ts",
+    "src/sync.ts",
     "src/policy.ts",
     "src/preset.ts",
     "src/openshell.ts",
