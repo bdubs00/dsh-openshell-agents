@@ -8,6 +8,7 @@ import type {
   ConnectionFetchRegistration,
   EnvironmentTransport,
   HostContext,
+  McpManagerServiceLike,
   ScheduleServiceLike,
   SessionControllerLike,
   SessionLike,
@@ -31,6 +32,7 @@ import type {
   CreateAgentInput,
   CreateAgentScheduleInput,
   CreateTeamChatInput,
+  McpServerSummary,
   ScheduleTimingInput,
   SessionAgentIdentity,
   UpdateAgentInput,
@@ -43,6 +45,90 @@ const API_PREFIX = "/api/dsh-openshell-agents";
 const CLIENT_MARKER_HEADER = "x-dsh-openshell-agents";
 const MAX_BODY_BYTES = 1 << 20;
 const MUTATING_TOOLS = new Set(["bash", "write", "edit", "run_code"]);
+const MCP_RESOURCE_TOOLS = new Set(["list_mcp_resources", "list_mcp_resource_templates", "read_mcp_resource"]);
+
+function normalizeMcpServerSegment(name: string): string {
+  return name.replace(/[^a-zA-Z0-9_-]/g, "_");
+}
+
+function mcpServerFromToolName(toolName: string, knownServers: readonly string[] = []): string | undefined {
+  if (!toolName.startsWith("mcp__")) return undefined;
+  const sorted = [...knownServers].sort((a, b) => b.length - a.length);
+  for (const server of sorted) {
+    const directPrefix = `mcp__${server}__`;
+    const normPrefix = `mcp__${normalizeMcpServerSegment(server)}__`;
+    if (toolName.startsWith(directPrefix) || toolName.startsWith(normPrefix)) {
+      return server;
+    }
+  }
+  const rest = toolName.slice(5);
+  const sep = rest.indexOf("__");
+  return sep > 0 ? rest.slice(0, sep) : rest || undefined;
+}
+
+function isMcpToolName(toolName: string): boolean {
+  return toolName.startsWith("mcp__") || MCP_RESOURCE_TOOLS.has(toolName);
+}
+
+function checkMcpToolPermission(
+  def: AgentDefinition,
+  toolName: string,
+  args: Record<string, unknown> | undefined,
+  knownServers: readonly string[]
+): { allowed: boolean; serverName?: string; reason?: string } {
+  if (MCP_RESOURCE_TOOLS.has(toolName)) {
+    if (def.mcpAccess === "none") {
+      return {
+        allowed: false,
+        reason: `MCP access is disabled for agent "${def.name}". Enable MCP servers in Agents → Configuration.`,
+      };
+    }
+    if (def.mcpAccess === "selected") {
+      if (def.mcpServers.length === 0) {
+        return {
+          allowed: false,
+          reason: `No MCP servers are delegated to agent "${def.name}". Select servers in Agents → Configuration.`,
+        };
+      }
+      const requestedServer = typeof args?.server === "string" ? args.server.trim() : "";
+      if (requestedServer && !def.mcpServers.includes(requestedServer)) {
+        return {
+          allowed: false,
+          serverName: requestedServer,
+          reason: `MCP server "${requestedServer}" is not delegated to agent "${def.name}".`,
+        };
+      }
+    }
+    return { allowed: true };
+  }
+
+  if (!toolName.startsWith("mcp__")) return { allowed: true };
+  const serverName = mcpServerFromToolName(toolName, knownServers);
+  if (def.mcpAccess === "all") return { allowed: true, serverName };
+  if (def.mcpAccess === "none") {
+    return {
+      allowed: false,
+      serverName,
+      reason: `MCP access is disabled for agent "${def.name}". Delegate "${serverName ?? "this server"}" in Agents → Configuration.`,
+    };
+  }
+  if (serverName && def.mcpServers.includes(serverName)) {
+    return { allowed: true, serverName };
+  }
+  return {
+    allowed: false,
+    serverName,
+    reason: `MCP server "${serverName ?? "unknown"}" is not delegated to agent "${def.name}". Grant access in Agents → Configuration.`,
+  };
+}
+
+function describeMcpPolicy(agent: AgentDefinition): string {
+  if (agent.mcpAccess === "none") return "None (no external host MCP connectors delegated).";
+  const approval = agent.mcpApproval === "auto" ? "auto-approved" : "requires user approval";
+  if (agent.mcpAccess === "all") return `All enabled host MCP servers (${approval}).`;
+  if (agent.mcpServers.length === 0) return "Selected servers (none currently selected).";
+  return `Delegated host MCP servers [${agent.mcpServers.join(", ")}] (${approval}).`;
+}
 
 function safeService<T>(ctx: HostContext, key: string): T | undefined {
   try {
@@ -138,6 +224,7 @@ function buildAgentRuntimeInstructions(agent: AgentDefinition): string {
       "- Persistent working directory: `/workspace` (files persist across sessions and scheduled runs until reset).",
       "- Toolchain: Node.js 24, Python 3 (pip + uv), Go, git, GitHub CLI (`gh`), ripgrep (`rg`), jq, sqlite3, build-essential.",
       `- Network policy: ${describeNetworkPolicy(agent)}`,
+      `- MCP connectors: ${describeMcpPolicy(agent)}`,
       "- File tools (`read`, `write`, `edit`, `glob`, `grep`) and `bash` execute directly inside this isolated workspace.",
     ].join("\n"),
   ];
@@ -225,7 +312,43 @@ export async function apply(ctx: HostContext): Promise<() => void> {
   const pendingBindings = new Map<string, string>();
   const pendingTeamRosters = new Map<string, string[]>();
   const liveAgentCleanup = new WeakMap<AgentLike, (() => void)[]>();
+  const liveBoundAgents = new Map<string, { agent: AgentLike; agentDefId: string; refreshMcp: () => void }>();
   const lifetime = new AbortController();
+
+  const listMcpServers = (): McpServerSummary[] => {
+    const mgr = safeService<McpManagerServiceLike>(ctx, "mcpManager");
+    if (!mgr?.list) return [];
+    try {
+      return mgr.list().map((entry) => ({
+        name: entry.name,
+        configured: Boolean(entry.configured),
+        state: String(entry.status?.state ?? "unknown"),
+        toolCount: typeof entry.status?.toolCount === "number" ? entry.status.toolCount : 0,
+        error: typeof entry.status?.lastError === "string" && entry.status.lastError
+          ? entry.status.lastError
+          : undefined,
+      }));
+    } catch {
+      return [];
+    }
+  };
+
+  const knownMcpServerNames = (): string[] => listMcpServers().map((s) => s.name);
+
+  const refreshLiveAgentsMcp = (onlyAgentDefId?: string): void => {
+    for (const [sessionId, entry] of [...liveBoundAgents.entries()]) {
+      if (ctx.agents?.get && ctx.agents.get(sessionId) !== entry.agent) {
+        liveBoundAgents.delete(sessionId);
+        continue;
+      }
+      if (onlyAgentDefId && entry.agentDefId !== onlyAgentDefId) continue;
+      try {
+        entry.refreshMcp();
+      } catch (err) {
+        ctx.logger?.warn?.("[dsh-openshell-agents] Failed refreshing MCP scope on %s: %s", sessionId, String(err));
+      }
+    }
+  };
 
   const notifyPresetsUpdated = (): void => {
     try {
@@ -347,6 +470,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
   }
 
   const clearLiveAgentHooks = (agent: AgentLike): void => {
+    liveBoundAgents.delete(agent.id);
     const hooks = liveAgentCleanup.get(agent);
     if (!hooks) return;
     liveAgentCleanup.delete(agent);
@@ -450,36 +574,117 @@ export async function apply(ctx: HostContext): Promise<() => void> {
       if (typeof offSection === "function") disposers.push(offSection);
     }
 
-    // 2. Configure sandbox mode & approval policy (OpenShell provides the real container + Landlock + network sandbox)
+    // 2. Configure sandbox mode, approval policy, and per-Agent MCP visibility + guards
+    // OpenShell provides the real container + Landlock + network sandbox; DSH's `'never'`
+    // approval policy auto-rejects asks, so keep `'ask'` whenever workspace OR MCP asks apply.
     const sandboxPolicy = safeService<HostContext["sandboxPolicy"]>(ctx, "sandboxPolicy");
     const currentSandbox = sandboxPolicy?.resolve?.({ session: agent.session })?.mode;
     if (currentSandbox !== "danger-full-access") {
       agent.session.append("sandbox/mode", { mode: "danger-full-access" });
     }
 
-    const desiredApproval: "ask" | "never" = def.autoApprove ? "never" : "ask";
-    const approvalSvc = safeService<HostContext["approval"]>(ctx, "approval");
-    const currentApproval = approvalSvc?.effectivePolicy?.(agent.session);
-    if (currentApproval !== desiredApproval) {
-      agent.session.append("approval/policy", { policy: desiredApproval });
+    const syncSessionApprovalPolicy = (latestDef: AgentDefinition): void => {
+      const needsAsk = !latestDef.autoApprove || (latestDef.mcpAccess !== "none" && latestDef.mcpApproval !== "auto");
+      const desiredApproval: "ask" | "never" = needsAsk ? "ask" : "never";
+      const approvalSvc = safeService<HostContext["approval"]>(ctx, "approval");
+      const currentApproval = approvalSvc?.effectivePolicy?.(agent.session);
+      if (currentApproval !== desiredApproval) {
+        agent.session.append("approval/policy", { policy: desiredApproval });
+      }
+    };
+    syncSessionApprovalPolicy(def);
+
+    // Layer 1: Visibility restriction — hide unauthorized `mcp__*` (and MCP resource) tools from the Agent's tool list
+    let offMcpRestrict: (() => void) | undefined;
+    const applyMcpRestriction = (): void => {
+      if (offMcpRestrict) {
+        try { offMcpRestrict(); } catch { /* ignore */ }
+        offMcpRestrict = undefined;
+      }
+      const latest = store.getAgent(def.id) ?? def;
+      syncSessionApprovalPolicy(latest);
+      if (latest.mcpAccess === "all") return;
+      const scopedTools = safeService<HostContext["tools"]>(agent.ctx, "tools");
+      if (!scopedTools?.restrict) return;
+      const knownServers = knownMcpServerNames();
+      const candidateNames = new Set<string>();
+      if (latest.mcpAccess === "none" || (latest.mcpAccess === "selected" && latest.mcpServers.length === 0)) {
+        for (const r of MCP_RESOURCE_TOOLS) candidateNames.add(r);
+      }
+      try {
+        for (const t of scopedTools.getAll?.(agent) ?? []) candidateNames.add(t.name);
+      } catch { /* ignore */ }
+      try {
+        for (const t of ctx.tools?.getAll?.() ?? []) candidateNames.add(t.name);
+      } catch { /* ignore */ }
+      const denied: string[] = [];
+      for (const name of candidateNames) {
+        if (!isMcpToolName(name)) continue;
+        const perm = checkMcpToolPermission(latest, name, undefined, knownServers);
+        if (!perm.allowed) denied.push(name);
+      }
+      if (denied.length > 0) {
+        try {
+          offMcpRestrict = scopedTools.restrict({ deny: denied });
+        } catch (err) {
+          ctx.logger?.warn?.("[dsh-openshell-agents] Failed applying MCP tool restriction on %s: %s", agent.id, String(err));
+        }
+      }
+    };
+    applyMcpRestriction();
+    disposers.push(() => {
+      if (offMcpRestrict) {
+        try { offMcpRestrict(); } catch { /* ignore */ }
+        offMcpRestrict = undefined;
+      }
+    });
+
+    // Layer 2: Monotonic execution guard — blocks disallowed MCP calls even if a server registers mid-turn
+    const scopedToolsForGuard = safeService<HostContext["tools"]>(agent.ctx, "tools");
+    if (scopedToolsForGuard?.guard) {
+      const offGuard = scopedToolsForGuard.guard((exec) => {
+        if (!exec?.name || !isMcpToolName(exec.name)) return undefined;
+        const latest = store.getAgent(def.id) ?? def;
+        const perm = checkMcpToolPermission(latest, exec.name, exec.args, knownMcpServerNames());
+        return perm.allowed ? undefined : (perm.reason || `MCP tool "${exec.name}" is not delegated to agent "${latest.name}".`);
+      });
+      if (typeof offGuard === "function") disposers.push(offGuard);
     }
 
-    if (!def.autoApprove && typeof agent.ctx.on === "function") {
+    // Layer 3: Pre-execute interactive approval gate for workspace mutations and delegated MCP calls
+    if (typeof agent.ctx.on === "function") {
       const offPre = agent.ctx.on("tools/pre-execute", async (exec: any, next: () => Promise<any>) => {
         const latest = store.getAgent(def.id) ?? def;
-        if (latest.autoApprove) return next();
-        if (MUTATING_TOOLS.has(exec?.name)) {
+        const toolName = String(exec?.name ?? "");
+        if (!latest.autoApprove && MUTATING_TOOLS.has(toolName)) {
           return {
             kind: "ask",
-            reason: `Agent "${latest.name}" wants to run "${exec.name}" inside sandbox ${sandboxNameFor(latest.id)}.`,
-            displayReason: { en: `Allow ${latest.name} to run "${exec.name}"?` },
+            reason: `Agent "${latest.name}" wants to run "${toolName}" inside sandbox ${sandboxNameFor(latest.id)}.`,
+            displayReason: { en: `Allow ${latest.name} to run "${toolName}"?` },
           };
+        }
+        if (isMcpToolName(toolName)) {
+          const perm = checkMcpToolPermission(latest, toolName, exec?.args, knownMcpServerNames());
+          if (!perm.allowed) {
+            return {
+              kind: "deny",
+              reason: perm.reason || `MCP tool "${toolName}" is not delegated to agent "${latest.name}".`,
+            };
+          }
+          if (latest.mcpApproval !== "auto") {
+            return {
+              kind: "ask",
+              reason: `Agent "${latest.name}" wants to call host MCP tool "${toolName}".`,
+              displayReason: { en: `Allow ${latest.name} to call MCP tool "${toolName}"?` },
+            };
+          }
         }
         return next();
       });
       if (typeof offPre === "function") disposers.push(offPre);
     }
 
+    liveBoundAgents.set(agent.id, { agent, agentDefId: def.id, refreshMcp: applyMcpRestriction });
     if (disposers.length > 0) liveAgentCleanup.set(agent, disposers);
 
     // 3. Ensure OpenShell sandbox is running & bind ctx.toolEnvironments to /workspace
@@ -507,6 +712,11 @@ export async function apply(ctx: HostContext): Promise<() => void> {
       ctx.logger?.error?.("[dsh-openshell-agents] Failed binding agent session %s: %s", payload.agent.id, String(err));
       throw err;
     }
+  });
+
+  // Refresh MCP tool restrictions whenever any host MCP server changes state (connects/adds tools/reconnects)
+  const offMcpStatus = ctx.on?.("mcp-manager/status", () => {
+    refreshLiveAgentsMcp();
   });
 
   // React live when user switches the native Agent Preset dropdown on a blank New Session!
@@ -766,6 +976,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
       agents,
       sessionMap,
       providers,
+      mcpServers: listMcpServers(),
       defaultWorkspace: resolveDefaultHostWorkspace(ctx).cwd,
       baseImage: openshell.baseImage,
       openshellHealthy: healthy,
@@ -1008,6 +1219,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
         registerEnvironmentForAgent(agent);
         await registerPresetForAgent(agent);
         notifyPresetsUpdated();
+        refreshLiveAgentsMcp(agent.id);
         if (policyChanged) {
           await openshell.applyPolicyIfExists(agent.id, policyPath);
         }
@@ -1317,7 +1529,9 @@ export async function apply(ctx: HostContext): Promise<() => void> {
 
   return () => {
     lifetime.abort();
+    liveBoundAgents.clear();
     try { offAgentCreated?.(); } catch { /* ignore */ }
+    try { offMcpStatus?.(); } catch { /* ignore */ }
     try { offPresetSelected?.(); } catch { /* ignore */ }
     for (const off of offTools) {
       try { off(); } catch { /* ignore */ }

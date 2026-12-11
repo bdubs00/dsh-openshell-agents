@@ -7,6 +7,8 @@ import type {
   AgentDefinition,
   AgentSessionBinding,
   CreateAgentInput,
+  McpAccessMode,
+  McpApprovalMode,
   NetworkAccessMode,
   NetworkPreset,
   UpdateAgentInput,
@@ -14,6 +16,8 @@ import type {
 
 const VALID_PRESETS: readonly NetworkPreset[] = ["offline", "dev", "research", "custom"];
 const VALID_ACCESS: readonly NetworkAccessMode[] = ["read-only", "full"];
+const VALID_MCP_ACCESS: readonly McpAccessMode[] = ["none", "selected", "all"];
+const VALID_MCP_APPROVAL: readonly McpApprovalMode[] = ["ask", "auto"];
 const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,31}$/;
 
 export function agentsDataRoot(): string {
@@ -71,6 +75,23 @@ function normalizeAccess(value: unknown, fallback: NetworkAccessMode): NetworkAc
     : fallback;
 }
 
+function normalizeMcpAccess(value: unknown, fallback: McpAccessMode): McpAccessMode {
+  return typeof value === "string" && (VALID_MCP_ACCESS as readonly string[]).includes(value)
+    ? (value as McpAccessMode)
+    : fallback;
+}
+
+function normalizeMcpApproval(value: unknown, fallback: McpApprovalMode): McpApprovalMode {
+  return typeof value === "string" && (VALID_MCP_APPROVAL as readonly string[]).includes(value)
+    ? (value as McpApprovalMode)
+    : fallback;
+}
+
+function normalizeStringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value.map((v) => String(v).trim()).filter(Boolean))];
+}
+
 async function atomicWriteJson(filePath: string, data: unknown): Promise<void> {
   const tmp = `${filePath}.${randomUUID().slice(0, 8)}.tmp`;
   await writeFile(tmp, `${JSON.stringify(data, null, 2)}\n`, "utf8");
@@ -124,7 +145,12 @@ export class AgentStore {
       if (Array.isArray(parsed.agents)) {
         for (const item of parsed.agents) {
           if (item && typeof item.id === "string" && SLUG_RE.test(item.id)) {
-            this.agents.set(item.id, item);
+            this.agents.set(item.id, {
+              ...item,
+              mcpAccess: normalizeMcpAccess((item as any).mcpAccess, "none"),
+              mcpServers: normalizeStringList((item as any).mcpServers),
+              mcpApproval: normalizeMcpApproval((item as any).mcpApproval, "ask"),
+            });
           }
         }
       }
@@ -243,10 +269,11 @@ export class AgentStore {
       networkPreset,
       networkAccess,
       customDomains,
-      providers: Array.isArray(input.providers)
-        ? [...new Set(input.providers.map((p) => String(p).trim()).filter(Boolean))]
-        : [],
+      providers: normalizeStringList(input.providers),
       autoApprove: input.autoApprove !== false,
+      mcpAccess: normalizeMcpAccess(input.mcpAccess, "none"),
+      mcpServers: normalizeStringList(input.mcpServers),
+      mcpApproval: normalizeMcpApproval(input.mcpApproval, "ask"),
       hostSyncPath: input.hostSyncPath?.trim() || undefined,
       cpu: clampInt(input.cpu, 2, 1, 8),
       memoryMb: clampInt(input.memoryMb, 4096, 512, 12288),
@@ -292,9 +319,18 @@ export class AgentStore {
       networkAccess,
       customDomains,
       providers: input.providers !== undefined
-        ? [...new Set(input.providers.map((p) => String(p).trim()).filter(Boolean))]
+        ? normalizeStringList(input.providers)
         : existing.providers,
       autoApprove: input.autoApprove !== undefined ? Boolean(input.autoApprove) : existing.autoApprove,
+      mcpAccess: input.mcpAccess !== undefined
+        ? normalizeMcpAccess(input.mcpAccess, existing.mcpAccess)
+        : existing.mcpAccess,
+      mcpServers: input.mcpServers !== undefined
+        ? normalizeStringList(input.mcpServers)
+        : existing.mcpServers,
+      mcpApproval: input.mcpApproval !== undefined
+        ? normalizeMcpApproval(input.mcpApproval, existing.mcpApproval)
+        : existing.mcpApproval,
       hostSyncPath: input.hostSyncPath !== undefined ? input.hostSyncPath.trim() || undefined : existing.hostSyncPath,
       cpu: input.cpu !== undefined ? clampInt(input.cpu, existing.cpu, 1, 8) : existing.cpu,
       memoryMb: input.memoryMb !== undefined ? clampInt(input.memoryMb, existing.memoryMb, 512, 12288) : existing.memoryMb,

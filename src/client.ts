@@ -32,6 +32,9 @@ import type {
   AgentView,
   CreateAgentInput,
   CreateTeamChatInput,
+  McpAccessMode,
+  McpApprovalMode,
+  McpServerSummary,
   NetworkAccessMode,
   NetworkPreset,
   ScheduleTimingInput,
@@ -43,7 +46,7 @@ const h = React.createElement;
 const PANEL_ID = "agents";
 const PANEL_ORDER = -10;
 const NS = "dsh-openshell-agents";
-const STYLE_ID = "dsh-os-agents-ui-style-v32";
+const STYLE_ID = "dsh-os-agents-ui-style-v40";
 const API_PREFIX = "/api/dsh-openshell-agents";
 const PRESET_PREFIX = "agent:";
 const MUTATION_HEADERS: Record<string, string> = {
@@ -279,6 +282,17 @@ const CSS = `
 .dsh-ag-env-detail::before{padding:0 4px;content:"·"}
 .dsh-ag-row-lead{display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary)}
 .dsh-ag-row-hover{font-size:12px;color:var(--dsw-alias-label-tertiary);display:flex;align-items:center;gap:6px;padding:2px 0}
+.dsh-ag-mcp-empty{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:10px 12px;border-radius:var(--dsw-radius-lg);border:0.5px solid var(--dsw-alias-border-l3);color:var(--dsw-alias-label-secondary);font-size:12.5px;line-height:19px}
+.dsh-ag-mcp-empty span{flex:1;min-width:180px}
+.dsh-ag-mcp-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.dsh-ag-mcp-srv{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%}
+.dsh-ag-mcp-meta{color:var(--dsw-alias-label-tertiary);font-size:12px;white-space:nowrap}
+
+/* Keep Automation tasks directly beneath Agents in the left sidebar panel list */
+nav:has(button[aria-label="Agents"]) > *:has(button[aria-label="Agents"]){order:-20}
+nav:has(button[aria-label="Agents"]) > *:has(button[aria-label="Automation tasks"]),
+nav:has(button[aria-label="Agents"]) > *:has(button[aria-label="定时任务"]){order:-19}
+nav:has(button[aria-label="Agents"]) > *:has(button[aria-haspopup="menu"]){order:100}
 
 @media (max-width:1100px){.dsh-ag-detail{--detail-gutter:20px}}
 @media (max-width:760px){.dsh-ag-has-details .dsh-ag-list-pane{display:none}.dsh-ag-detail{flex-basis:100%;border-left:0}.dsh-ag-detail-scroll{padding-top:20px}}
@@ -710,11 +724,41 @@ const SCHEDULE_MODE_OPTIONS: readonly SelectOption[] = [
   },
 ];
 
+const MCP_ACCESS_OPTIONS: readonly SelectOption[] = [
+  { value: "none", label: "None", description: "No access to host MCP connectors" },
+  { value: "selected", label: "Selected servers", description: "Only the host MCP servers checked below" },
+  { value: "all", label: "All servers", description: "Every enabled host MCP server configured in DSH" },
+];
+
+const MCP_APPROVAL_OPTIONS: readonly SelectOption[] = [
+  { value: "ask", label: "Ask before each call", description: "Confirms external MCP calls even if workspace tools auto-approve" },
+  { value: "auto", label: "Auto-approve", description: "Runs delegated host MCP calls without prompting" },
+];
+
+function mcpSummaryText(agent: Pick<AgentDefinition, "mcpAccess" | "mcpServers" | "mcpApproval">): string {
+  if (agent.mcpAccess === "none") return "None";
+  const appr = agent.mcpApproval === "auto" ? "Auto-approve" : "Ask";
+  if (agent.mcpAccess === "all") return `All servers · ${appr}`;
+  if (agent.mcpServers.length === 0) return "None selected";
+  const names = agent.mcpServers.length <= 2 ? agent.mcpServers.join(", ") : `${agent.mcpServers.length} servers`;
+  return `${names} · ${appr}`;
+}
+
+function mcpRowChip(agent: Pick<AgentDefinition, "mcpAccess" | "mcpServers">): string | null {
+  if (agent.mcpAccess === "none") return null;
+  if (agent.mcpAccess === "all") return "MCP: all";
+  if (agent.mcpServers.length === 0) return null;
+  if (agent.mcpServers.length === 1) return `MCP: ${agent.mcpServers[0]}`;
+  return `MCP: ${agent.mcpServers.length} servers`;
+}
+
 function AgentConfigForm(props: {
   mode: "create" | "edit";
   initial?: Partial<CreateAgentInput> | AgentView;
   providers: string[];
+  mcpServers: McpServerSummary[];
   busy: boolean;
+  openPluginsPanel: () => void;
   onCancel: () => void;
   onSubmit: (payload: CreateAgentInput & { id?: string }) => Promise<void>;
 }) {
@@ -729,6 +773,9 @@ function AgentConfigForm(props: {
   const [networkAccess, setNetworkAccess] = React.useState<NetworkAccessMode>(init?.networkAccess ?? "full");
   const [domainsText, setDomainsText] = React.useState((init?.customDomains ?? []).join("\n"));
   const [autoApprove, setAutoApprove] = React.useState(init?.autoApprove !== false);
+  const [mcpAccess, setMcpAccess] = React.useState<McpAccessMode>(init?.mcpAccess ?? "none");
+  const [selectedMcpServers, setSelectedMcpServers] = React.useState<string[]>(init?.mcpServers ?? []);
+  const [mcpApproval, setMcpApproval] = React.useState<McpApprovalMode>(init?.mcpApproval ?? "ask");
   const [hostSyncPath, setHostSyncPath] = React.useState(init?.hostSyncPath ?? "");
   const [selectedProviders, setSelectedProviders] = React.useState<string[]>(init?.providers ?? []);
   const [cpu, setCpu] = React.useState(init?.cpu ?? 2);
@@ -745,6 +792,9 @@ function AgentConfigForm(props: {
     setNetworkAccess(init?.networkAccess ?? "full");
     setDomainsText((init?.customDomains ?? []).join("\n"));
     setAutoApprove(init?.autoApprove !== false);
+    setMcpAccess(init?.mcpAccess ?? "none");
+    setSelectedMcpServers(init?.mcpServers ?? []);
+    setMcpApproval(init?.mcpApproval ?? "ask");
     setHostSyncPath(init?.hostSyncPath ?? "");
     setSelectedProviders(init?.providers ?? []);
     setCpu(init?.cpu ?? 2);
@@ -758,6 +808,23 @@ function AgentConfigForm(props: {
       prev.includes(provider) ? prev.filter((p) => p !== provider) : [...prev, provider]
     );
   };
+
+  const toggleMcpServer = (serverName: string) => {
+    setSelectedMcpServers((prev) =>
+      prev.includes(serverName) ? prev.filter((s) => s !== serverName) : [...prev, serverName]
+    );
+  };
+
+  const mcpRoster = React.useMemo(() => {
+    const byName = new Map<string, McpServerSummary>();
+    for (const srv of props.mcpServers) byName.set(srv.name, srv);
+    for (const saved of selectedMcpServers) {
+      if (!byName.has(saved)) {
+        byName.set(saved, { name: saved, state: "not-configured", toolCount: 0, configured: false });
+      }
+    }
+    return [...byName.values()];
+  }, [props.mcpServers, selectedMcpServers]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -781,6 +848,9 @@ function AgentConfigForm(props: {
         customDomains,
         providers: selectedProviders,
         autoApprove,
+        mcpAccess,
+        mcpServers: mcpAccess === "selected" ? selectedMcpServers : [],
+        mcpApproval,
         hostSyncPath: hostSyncPath.trim() || undefined,
         cpu,
         memoryMb,
@@ -887,6 +957,20 @@ function AgentConfigForm(props: {
               })
             ),
             h(RuleSelectRow, {
+              label: "MCP access",
+              value: mcpAccess,
+              options: MCP_ACCESS_OPTIONS,
+              onChange: (v) => setMcpAccess(v as McpAccessMode),
+            }),
+            mcpAccess !== "none"
+              ? h(RuleSelectRow, {
+                  label: "MCP tool approval",
+                  value: mcpApproval,
+                  options: MCP_APPROVAL_OPTIONS,
+                  onChange: (v) => setMcpApproval(v as McpApprovalMode),
+                })
+              : null,
+            h(RuleSelectRow, {
               label: "CPU",
               value: String(cpu),
               options: CPU_OPTIONS,
@@ -912,6 +996,55 @@ function AgentConfigForm(props: {
               : null
           )
         ),
+
+        mcpAccess === "selected"
+          ? h(
+              "div",
+              { className: "dsh-ag-field" },
+              h(
+                "div",
+                { className: "dsh-ag-mcp-head" },
+                h("label", null, "Delegated MCP servers"),
+                h(
+                  Button,
+                  { variant: "ghost", size: "sm", onClick: props.openPluginsPanel },
+                  "Manage in Plugins → Connectors"
+                )
+              ),
+              mcpRoster.length === 0
+                ? h(
+                    "div",
+                    { className: "dsh-ag-mcp-empty" },
+                    h("span", null, "No host MCP servers configured yet. Add official or custom MCP servers in Plugins → Connectors, then delegate them here."),
+                    h(Button, { variant: "outline", size: "sm", onClick: props.openPluginsPanel }, "Open Connectors")
+                  )
+                : h(
+                    "div",
+                    { className: "dsh-ag-roster-box" },
+                    mcpRoster.map((srv) => {
+                      const detail = srv.state === "connected"
+                        ? `${srv.toolCount} tool${srv.toolCount === 1 ? "" : "s"}`
+                        : srv.state;
+                      return h(
+                        "label",
+                        { key: srv.name, className: "dsh-ag-check-row" },
+                        h("input", {
+                          type: "checkbox",
+                          checked: selectedMcpServers.includes(srv.name),
+                          onChange: () => toggleMcpServer(srv.name),
+                        }),
+                        h(
+                          "span",
+                          { className: "dsh-ag-mcp-srv" },
+                          h("span", { className: "dsh-ag-mono" }, srv.name),
+                          h("span", { className: "dsh-ag-mcp-meta" }, detail)
+                        )
+                      );
+                    })
+                  ),
+              h("span", { className: "dsh-ag-field-hint" }, "MCP servers run on the host so credentials never enter the agent's sandbox.")
+            )
+          : null,
 
         networkPreset !== "offline"
           ? h(
@@ -1540,6 +1673,7 @@ function TeamChatModal(props: {
 function AgentsPanel(props: {
   openSession: (sessionId: string) => void;
   startAgentDraft: (presetId: string) => boolean;
+  openPluginsPanel: () => void;
 }) {
   ensureStyles();
   const [snapshot, setSnapshot] = React.useState<AgentsStateSnapshot | null>(null);
@@ -2064,6 +2198,9 @@ function AgentsPanel(props: {
                               h("span", { className: "dsh-ag-meta" }, h("span", { className: "dsh-ag-mono" }, agent.sandboxName)),
                               h("span", { className: "dsh-ag-meta" }, networkShortLabel(agent)),
                               h("span", { className: "dsh-ag-meta" }, agent.autoApprove ? "Auto-approve" : "Ask before edits"),
+                              mcpRowChip(agent)
+                                ? h("span", { className: "dsh-ag-meta" }, mcpRowChip(agent))
+                                : null,
                               agent.schedules.length > 0
                                 ? h(
                                     "span",
@@ -2130,7 +2267,9 @@ function AgentsPanel(props: {
             mode: "create",
             initial: createDraft,
             providers: snapshot?.providers ?? [],
+            mcpServers: snapshot?.mcpServers ?? [],
             busy: actionBusy,
+            openPluginsPanel: props.openPluginsPanel,
             onCancel: closeDetail,
             onSubmit: handleCreate,
           })
@@ -2347,6 +2486,12 @@ function AgentsPanel(props: {
                     h(
                       "div",
                       { className: "dsh-ag-rule-row" },
+                      h("span", { className: "dsh-ag-rule-label" }, "MCP connectors"),
+                      h("span", { className: "dsh-ag-rule-val" }, mcpSummaryText(selectedAgent))
+                    ),
+                    h(
+                      "div",
+                      { className: "dsh-ag-rule-row" },
                       h("span", { className: "dsh-ag-rule-label" }, "New Session picker"),
                       h("span", { className: "dsh-ag-rule-val" }, selectedAgent.name)
                     )
@@ -2402,7 +2547,9 @@ function AgentsPanel(props: {
                     mode: "edit",
                     initial: selectedAgent,
                     providers: snapshot?.providers ?? [],
+                    mcpServers: snapshot?.mcpServers ?? [],
                     busy: actionBusy,
+                    openPluginsPanel: props.openPluginsPanel,
                     onCancel: () => setDetailTab("overview"),
                     onSubmit: handleUpdate,
                   })
@@ -2604,10 +2751,16 @@ export function apply(ctx: ClientContext): void {
     }
   };
 
+  const openPluginsPanel = () => {
+    if (layoutService && typeof layoutService.selectPanel === "function") {
+      layoutService.selectPanel("plugins");
+    }
+  };
+
   const mountMainPanel = () =>
     ctx.slots?.register(
       { name: "main", key: PANEL_ID, locale: NS },
-      () => h(AgentsPanel, { openSession, startAgentDraft })
+      () => h(AgentsPanel, { openSession, startAgentDraft, openPluginsPanel })
     );
 
   const mountSidebarEntry = () =>

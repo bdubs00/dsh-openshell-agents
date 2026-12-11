@@ -165,6 +165,21 @@ export interface AgentTeamServiceLike {
   setEnabled(agent: AgentLike, enabled: boolean, signal?: AbortSignal): Promise<void>;
 }
 
+export interface McpManagedServerViewLike {
+  readonly name: string;
+  readonly configured: boolean;
+  readonly status?: {
+    readonly state?: string;
+    readonly toolCount?: number;
+    readonly lastError?: string;
+    readonly reason?: string;
+  };
+}
+
+export interface McpManagerServiceLike {
+  list(): readonly McpManagedServerViewLike[];
+}
+
 export interface ConnectionFetchRegistration {
   readonly path: string;
   readonly methods: readonly string[];
@@ -179,6 +194,11 @@ export interface HostContext {
   systemPrompt?: SystemPromptService;
   tools?: {
     register(tool: any): () => void;
+    getAll?(scope?: unknown): readonly { readonly name: string }[];
+    restrict?(filter: { readonly allow?: readonly string[]; readonly deny?: readonly string[] }): () => void;
+    guard?(
+      guard: (exec: { readonly name: string; readonly args?: Record<string, unknown> }) => string | { readonly reason: string } | undefined
+    ): () => void;
   };
   agents?: {
     get(id: string): AgentLike | undefined;
@@ -193,6 +213,7 @@ export interface HostContext {
   workspaceRegistry?: WorkspaceRegistryLike;
   agentPresets?: AgentPresetRegistryLike;
   agentTeams?: AgentTeamServiceLike;
+  mcpManager?: McpManagerServiceLike;
   extend?(meta: Record<string, unknown>): HostContext;
   connection?: {
     fetch?: {

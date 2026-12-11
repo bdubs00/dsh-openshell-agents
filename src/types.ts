@@ -1,5 +1,7 @@
 export type NetworkPreset = "offline" | "dev" | "research" | "custom";
 export type NetworkAccessMode = "read-only" | "full";
+export type McpAccessMode = "none" | "selected" | "all";
+export type McpApprovalMode = "ask" | "auto";
 export type AgentRuntimeStatus =
   | "ready"
   | "sleeping"
@@ -18,6 +20,9 @@ export interface AgentDefinition {
   customDomains: string[];
   providers: string[];
   autoApprove: boolean;
+  mcpAccess: McpAccessMode;
+  mcpServers: string[];
+  mcpApproval: McpApprovalMode;
   hostSyncPath?: string;
   cpu: number;
   memoryMb: number;
@@ -66,10 +71,19 @@ export interface AgentView extends AgentDefinition {
   schedules: AgentScheduleSummary[];
 }
 
+export interface McpServerSummary {
+  name: string;
+  state: string;
+  toolCount: number;
+  configured: boolean;
+  error?: string;
+}
+
 export interface AgentsStateSnapshot {
   agents: AgentView[];
   sessionMap: Record<string, SessionAgentIdentity>;
   providers: string[];
+  mcpServers: McpServerSummary[];
   defaultWorkspace: string;
   baseImage: string;
   openshellHealthy: boolean;
@@ -86,6 +100,9 @@ export interface CreateAgentInput {
   customDomains?: string[];
   providers?: string[];
   autoApprove?: boolean;
+  mcpAccess?: McpAccessMode;
+  mcpServers?: string[];
+  mcpApproval?: McpApprovalMode;
   hostSyncPath?: string;
   cpu?: number;
   memoryMb?: number;
@@ -102,6 +119,9 @@ export interface UpdateAgentInput {
   customDomains?: string[];
   providers?: string[];
   autoApprove?: boolean;
+  mcpAccess?: McpAccessMode;
+  mcpServers?: string[];
+  mcpApproval?: McpApprovalMode;
   hostSyncPath?: string;
   cpu?: number;
   memoryMb?: number;
