@@ -43,7 +43,7 @@ const h = React.createElement;
 const PANEL_ID = "agents";
 const PANEL_ORDER = -10;
 const NS = "dsh-openshell-agents";
-const STYLE_ID = "dsh-os-agents-ui-style-v31";
+const STYLE_ID = "dsh-os-agents-ui-style-v32";
 const API_PREFIX = "/api/dsh-openshell-agents";
 const PRESET_PREFIX = "agent:";
 const MUTATION_HEADERS: Record<string, string> = {
@@ -208,10 +208,35 @@ const CSS = `
 .dsh-ag-section{margin-top:22px}
 .dsh-ag-section-title{margin:0 0 8px;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-tertiary)}
 .dsh-ag-rule-rows{display:flex;flex-direction:column;min-width:0;padding:0 12px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-lg)}
-.dsh-ag-rule-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-bottom:0.5px solid var(--dsw-alias-border-l3)}
+.dsh-ag-rule-row,.dsh-ag-rule-menu{display:flex;width:100%;border-bottom:0.5px solid var(--dsw-alias-border-l3)}
+.dsh-ag-rule-row{align-items:center;justify-content:space-between;gap:12px;min-height:46px}
+.dsh-ag-rule-row-stack{flex-direction:column;align-items:stretch;gap:8px;padding:10px 0}
 .dsh-ag-rule-rows > :last-child{border-bottom:0}
 .dsh-ag-rule-label{flex:none;color:var(--dsw-alias-label-primary);font-size:13.5px;line-height:1.5}
+.dsh-ag-rule-label-sub{display:block;color:var(--dsw-alias-label-tertiary);font-size:11.5px;line-height:16px}
 .dsh-ag-rule-val{flex:0 1 auto;min-width:0;text-align:right;color:var(--dsw-alias-label-secondary);font-size:13.5px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ag-rule-value{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:46px;padding:0;margin:0;border:none;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:1.5;text-align:left;cursor:pointer}
+.dsh-ag-rule-value:disabled{color:var(--dsw-alias-label-tertiary);cursor:default}
+.dsh-ag-rule-face{display:inline-flex;flex:0 1 auto;align-items:center;gap:6px;min-width:0;min-height:30px;padding:0 8px;margin-right:-4px;border-radius:var(--dsw-radius-md);transition:background 0.15s}
+@media (hover:hover){.dsh-ag-rule-value:not(:disabled):hover .dsh-ag-rule-face{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-ag-rule-value[aria-expanded="true"] .dsh-ag-rule-face{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-ag-rule-face > svg{flex:none;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-rule-current{flex:0 1 auto;min-width:0;overflow:hidden;text-align:right;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ag-rule-input{box-sizing:border-box;flex:0 1 200px;min-width:0;height:30px;padding:0 8px;margin-right:-4px;border:0.5px solid transparent;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;text-align:right;outline:none;transition:background 0.15s,border-color 0.15s}
+@media (hover:hover){.dsh-ag-rule-input:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-ag-rule-input:focus{background:var(--dsw-alias-bg-base);border-color:var(--dsw-alias-state-business-primary)}
+.dsh-ag-select-menu-wrap{display:flex;width:100%}
+.dsh-ag-select-btn{box-sizing:border-box;display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;height:36px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:20px;text-align:left;cursor:pointer;outline:none;transition:border-color 0.15s,background 0.15s}
+@media (hover:hover){.dsh-ag-select-btn:not(:disabled):hover{border-color:var(--dsw-alias-border-l2)}}
+.dsh-ag-select-btn:focus-visible,.dsh-ag-select-btn[aria-expanded="true"]{border-color:var(--dsw-alias-state-business-primary)}
+.dsh-ag-select-btn:disabled{opacity:0.5;cursor:not-allowed}
+.dsh-ag-select-btn-text{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ag-select-btn > svg{flex:none;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-select-list{min-width:220px;max-width:min(360px,calc(100vw - 32px))}
+.dsh-ag-select-list [role="menuitem"]{padding:6px 10px;gap:8px}
+.dsh-ag-opt-item{display:flex;flex-direction:column;gap:1px;min-width:0;white-space:normal}
+.dsh-ag-opt-title{font-size:13.5px;line-height:20px;color:var(--dsw-alias-label-primary)}
+.dsh-ag-opt-desc{font-size:12px;line-height:17px;color:var(--dsw-alias-label-tertiary)}
 .dsh-ag-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
 
 .dsh-ag-sub-rows{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
@@ -223,17 +248,12 @@ const CSS = `
 .dsh-ag-field{display:grid;gap:6px;font-size:13.5px;min-width:0}
 .dsh-ag-field > label{margin:0;font-weight:500;font-size:13px;color:var(--dsw-alias-label-secondary)}
 .dsh-ag-field-hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
-.dsh-ag-field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.dsh-ag-field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:end}
 @media (max-width:520px){.dsh-ag-field-row{grid-template-columns:1fr}}
 .dsh-ag-instruction{box-sizing:border-box;display:block;width:100%;min-height:92px;margin:0;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);outline:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:21px;resize:vertical;transition:border-color 0.15s}
 @media (hover:hover){.dsh-ag-instruction:hover{border-color:var(--dsw-alias-border-l2)}}
 .dsh-ag-instruction:focus{border-color:var(--dsw-alias-state-business-primary)}
 .dsh-ag-instruction::placeholder{color:var(--dsw-alias-label-tertiary)}
-.dsh-ag-select{box-sizing:border-box;height:32px;padding:0 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;text-align:right;cursor:pointer;outline:none;max-width:240px}
-@media (hover:hover){.dsh-ag-select:hover{background:var(--dsw-alias-interactive-bg-hover)}}
-.dsh-ag-select option{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
-.dsh-ag-select-full{width:100%;max-width:none;height:36px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3);text-align:left;background:var(--dsw-alias-bg-base)}
-.dsh-ag-select-full:focus{border-color:var(--dsw-alias-state-business-primary)}
 .dsh-ag-save-footer{display:flex;flex-wrap:wrap;flex-shrink:0;align-items:center;justify-content:flex-end;gap:8px;padding:16px var(--detail-gutter);border-top:0.5px solid var(--dsw-alias-border-l4);background:var(--dsw-alias-bg-base)}
 .dsh-ag-save-footer > button{height:32px;font-size:13px}
 .dsh-ag-save-err{flex:1;min-width:0;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}
@@ -241,13 +261,16 @@ const CSS = `
 .dsh-ag-log-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
 .dsh-ag-logbox{margin:0;padding:12px 14px;border-radius:var(--dsw-radius-lg);border:0.5px solid var(--dsw-alias-border-l3);background:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:18px;max-height:65vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
 
+[role="dialog"].dsh-ag-modal-dialog{width:min(520px,100%);max-height:100%}
+.dsh-ag-modal-content{min-height:0;overflow-y:auto;overscroll-behavior:contain;--dsh-scrollbar-width:9px;--dsh-scrollbar-thumb-border:2px}
 .dsh-ag-modal-form{display:grid;gap:16px}
 .dsh-ag-modal-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
 .dsh-ag-modal-actions button.dsh-ag-delete-btn{color:var(--dsw-alias-state-error-primary);--dsh-button-outline-color:var(--dsw-alias-state-error-primary)}
 .dsh-ag-check-row{display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13.5px;line-height:20px}
 .dsh-ag-check-row input{margin-top:3px}
 .dsh-ag-roster-box{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-lg);border:0.5px solid var(--dsw-alias-border-l3)}
-.dsh-ag-day-pills{display:flex;flex-wrap:wrap;gap:6px}
+.dsh-ag-day-pills{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;padding:4px 0}
+.dsh-ag-day-pills button{min-width:38px;padding:0 8px}
 
 .dsh-ag-env-row{cursor:pointer}
 .dsh-ag-env-place{display:flex;flex-wrap:wrap;align-items:baseline;min-width:0;height:1lh;overflow:hidden;white-space:nowrap}
@@ -527,6 +550,166 @@ type ActiveModal =
   | { type: "delete"; agent: AgentView }
   | { type: "team" };
 
+interface SelectOption {
+  value: string;
+  label: string;
+  description?: string;
+}
+
+function renderSelectMenuItems(options: readonly SelectOption[]) {
+  return options.map((opt) => ({
+    id: opt.value,
+    label: opt.description
+      ? h(
+          "span",
+          { className: "dsh-ag-opt-item" },
+          h("span", { className: "dsh-ag-opt-title" }, opt.label),
+          h("span", { className: "dsh-ag-opt-desc" }, opt.description)
+        )
+      : opt.label,
+  }));
+}
+
+function RuleSelectRow(props: {
+  label: string;
+  sublabel?: string;
+  value: string;
+  options: readonly SelectOption[];
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const current = props.options.find((o) => o.value === props.value)?.label ?? props.value;
+  const items = React.useMemo(() => renderSelectMenuItems(props.options), [props.options]);
+
+  return h(Menu, {
+    className: "dsh-ag-rule-menu",
+    listClassName: "dsh-ag-select-list",
+    open: open && !props.disabled,
+    onClose: () => setOpen(false),
+    align: "end",
+    portal: true,
+    autoFocus: true,
+    selectedId: props.value,
+    items,
+    onSelect: (id: string) => {
+      setOpen(false);
+      props.onChange(id);
+    },
+    anchor: h(
+      "button",
+      {
+        type: "button",
+        className: "dsh-ag-rule-value",
+        disabled: props.disabled,
+        "aria-haspopup": "menu",
+        "aria-expanded": open && !props.disabled,
+        onClick: () => setOpen((v) => !v),
+      },
+      h(
+        "span",
+        { className: "dsh-ag-rule-label" },
+        props.label,
+        props.sublabel ? h("span", { className: "dsh-ag-rule-label-sub" }, props.sublabel) : null
+      ),
+      h(
+        "span",
+        { className: "dsh-ag-rule-face" },
+        h("span", { className: "dsh-ag-rule-current" }, current),
+        h(IconChevronDownOutlineRegular, { size: 14 })
+      )
+    ),
+  });
+}
+
+function FieldSelect(props: {
+  ariaLabel: string;
+  value: string;
+  options: readonly SelectOption[];
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const current = props.options.find((o) => o.value === props.value)?.label ?? props.value;
+  const items = React.useMemo(() => renderSelectMenuItems(props.options), [props.options]);
+
+  return h(Menu, {
+    className: "dsh-ag-select-menu-wrap",
+    listClassName: "dsh-ag-select-list",
+    open: open && !props.disabled,
+    onClose: () => setOpen(false),
+    align: "start",
+    portal: true,
+    minWidthFromAnchor: true,
+    autoFocus: true,
+    selectedId: props.value,
+    items,
+    onSelect: (id: string) => {
+      setOpen(false);
+      props.onChange(id);
+    },
+    anchor: h(
+      "button",
+      {
+        type: "button",
+        className: "dsh-ag-select-btn",
+        disabled: props.disabled,
+        "aria-label": props.ariaLabel,
+        "aria-haspopup": "menu",
+        "aria-expanded": open && !props.disabled,
+        onClick: () => setOpen((v) => !v),
+      },
+      h("span", { className: "dsh-ag-select-btn-text" }, current),
+      h(IconChevronDownOutlineRegular, { size: 14 })
+    ),
+  });
+}
+
+const NETWORK_PRESET_OPTIONS: readonly SelectOption[] = [
+  { value: "offline", label: "Offline", description: "Blocks all outbound network connections from /workspace" },
+  { value: "dev", label: "Dev packages", description: "GitHub, npm, PyPI, and Go proxy" },
+  { value: "research", label: "Dev + Research", description: "Dev packages plus arXiv, Wikipedia, Hugging Face, and docs" },
+  { value: "custom", label: "Custom allowlist", description: "Restrict outbound traffic to your listed domains" },
+];
+
+const NETWORK_ACCESS_OPTIONS: readonly SelectOption[] = [
+  { value: "full", label: "Full HTTPS", description: "All HTTP methods to allowed domains" },
+  { value: "read-only", label: "Read-only (GET/HEAD)", description: "Blocks POST, PUT, PATCH, and DELETE requests" },
+];
+
+const CPU_OPTIONS: readonly SelectOption[] = [
+  { value: "1", label: "1 vCPU" },
+  { value: "2", label: "2 vCPU" },
+  { value: "4", label: "4 vCPU" },
+  { value: "6", label: "6 vCPU" },
+];
+
+const MEMORY_OPTIONS: readonly SelectOption[] = [
+  { value: "2048", label: "2 GB" },
+  { value: "4096", label: "4 GB" },
+  { value: "8192", label: "8 GB" },
+];
+
+const CADENCE_OPTIONS: readonly SelectOption[] = [
+  { value: "every", label: "Every N minutes" },
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+  { value: "cron", label: "Cron expression" },
+];
+
+const SCHEDULE_MODE_OPTIONS: readonly SelectOption[] = [
+  {
+    value: "persistent",
+    label: "Direct agent session",
+    description: "Reuses one dedicated session and retains context between runs",
+  },
+  {
+    value: "fresh",
+    label: "Fresh session per run",
+    description: "Starts a clean session each trigger and delegates via invoke_sandbox_agent",
+  },
+];
+
 function AgentConfigForm(props: {
   mode: "create" | "edit";
   initial?: Partial<CreateAgentInput> | AgentView;
@@ -679,42 +862,19 @@ function AgentConfigForm(props: {
           h(
             "div",
             { className: "dsh-ag-rule-rows" },
-            h(
-              "div",
-              { className: "dsh-ag-rule-row" },
-              h("span", { className: "dsh-ag-rule-label" }, "Network access"),
-              h(
-                "select",
-                {
-                  className: "dsh-ag-select",
-                  "aria-label": "Network access",
-                  value: networkPreset,
-                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setNetworkPreset(e.target.value as NetworkPreset),
-                },
-                h("option", { value: "offline" }, "Offline"),
-                h("option", { value: "dev" }, "Dev packages"),
-                h("option", { value: "research" }, "Dev + Research"),
-                h("option", { value: "custom" }, "Custom allowlist")
-              )
-            ),
+            h(RuleSelectRow, {
+              label: "Network access",
+              value: networkPreset,
+              options: NETWORK_PRESET_OPTIONS,
+              onChange: (v) => setNetworkPreset(v as NetworkPreset),
+            }),
             networkPreset !== "offline"
-              ? h(
-                  "div",
-                  { className: "dsh-ag-rule-row" },
-                  h("span", { className: "dsh-ag-rule-label" }, "Traffic mode"),
-                  h(
-                    "select",
-                    {
-                      className: "dsh-ag-select",
-                      "aria-label": "Traffic mode",
-                      value: networkAccess,
-                      onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
-                        setNetworkAccess(e.target.value as NetworkAccessMode),
-                    },
-                    h("option", { value: "full" }, "Full HTTPS"),
-                    h("option", { value: "read-only" }, "Read-only (GET/HEAD)")
-                  )
-                )
+              ? h(RuleSelectRow, {
+                  label: "Traffic mode",
+                  value: networkAccess,
+                  options: NETWORK_ACCESS_OPTIONS,
+                  onChange: (v) => setNetworkAccess(v as NetworkAccessMode),
+                })
               : null,
             h(
               "div",
@@ -726,41 +886,18 @@ function AgentConfigForm(props: {
                 label: "Auto-approve tool actions inside workspace",
               })
             ),
-            h(
-              "div",
-              { className: "dsh-ag-rule-row" },
-              h("span", { className: "dsh-ag-rule-label" }, "CPU"),
-              h(
-                "select",
-                {
-                  className: "dsh-ag-select",
-                  "aria-label": "CPU cores",
-                  value: String(cpu),
-                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setCpu(Number(e.target.value)),
-                },
-                h("option", { value: "1" }, "1 vCPU"),
-                h("option", { value: "2" }, "2 vCPU"),
-                h("option", { value: "4" }, "4 vCPU"),
-                h("option", { value: "6" }, "6 vCPU")
-              )
-            ),
-            h(
-              "div",
-              { className: "dsh-ag-rule-row" },
-              h("span", { className: "dsh-ag-rule-label" }, "Memory"),
-              h(
-                "select",
-                {
-                  className: "dsh-ag-select",
-                  "aria-label": "Memory limit",
-                  value: String(memoryMb),
-                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setMemoryMb(Number(e.target.value)),
-                },
-                h("option", { value: "2048" }, "2 GB"),
-                h("option", { value: "4096" }, "4 GB"),
-                h("option", { value: "8192" }, "8 GB")
-              )
-            ),
+            h(RuleSelectRow, {
+              label: "CPU",
+              value: String(cpu),
+              options: CPU_OPTIONS,
+              onChange: (v) => setCpu(Number(v)),
+            }),
+            h(RuleSelectRow, {
+              label: "Memory",
+              value: String(memoryMb),
+              options: MEMORY_OPTIONS,
+              onChange: (v) => setMemoryMb(Number(v)),
+            }),
             props.mode === "create"
               ? h(
                   "div",
@@ -913,6 +1050,8 @@ function RunTaskModal(props: {
     Modal,
     {
       open: true,
+      className: "dsh-ag-modal-dialog",
+      contentClassName: "dsh-ag-modal-content",
       onClose: () => { if (!props.busy) props.onClose(); },
       title: `Run task with ${props.agent.name}`,
       closeLabel: "Close",
@@ -1048,6 +1187,8 @@ function ScheduleModal(props: {
     Modal,
     {
       open: true,
+      className: "dsh-ag-modal-dialog",
+      contentClassName: "dsh-ag-modal-content",
       onClose: () => { if (!props.busy) props.onClose(); },
       title: `Schedule automation — ${props.agent.name}`,
       closeLabel: "Close",
@@ -1086,94 +1227,96 @@ function ScheduleModal(props: {
       ),
       h(
         "div",
-        { className: "dsh-ag-field-row" },
+        { className: "dsh-ag-field" },
+        h("label", null, "Schedule"),
         h(
           "div",
-          { className: "dsh-ag-field" },
-          h("label", null, "Cadence"),
-          h(
-            "select",
-            {
-              className: "dsh-ag-select dsh-ag-select-full",
-              value: kind,
-              onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setKind(e.target.value as any),
-            },
-            h("option", { value: "every" }, "Every N minutes"),
-            h("option", { value: "daily" }, "Daily"),
-            h("option", { value: "weekly" }, "Weekly"),
-            h("option", { value: "cron" }, "Cron expression")
-          )
-        ),
-        kind === "every"
-          ? h(
-              "div",
-              { className: "dsh-ag-field" },
-              h("label", null, "Interval (minutes)"),
-              h(Input, {
-                type: "number",
-                min: 1,
-                value: everyMinutes,
-                onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEveryMinutes(e.target.value),
-              })
-            )
-          : kind === "cron"
+          { className: "dsh-ag-rule-rows" },
+          h(RuleSelectRow, {
+            label: "Cadence",
+            value: kind,
+            options: CADENCE_OPTIONS,
+            onChange: (v) => setKind(v as "every" | "daily" | "weekly" | "cron"),
+          }),
+          kind === "every"
             ? h(
                 "div",
-                { className: "dsh-ag-field" },
-                h("label", null, `Cron (${localTz})`),
-                h(Input, {
-                  placeholder: "0 9 * * 1-5",
-                  value: cronExpr,
-                  onChange: (e: React.ChangeEvent<HTMLInputElement>) => setCronExpr(e.target.value),
+                { className: "dsh-ag-rule-row" },
+                h("span", { className: "dsh-ag-rule-label" }, "Interval (minutes)"),
+                h("input", {
+                  type: "number",
+                  min: 1,
+                  className: "dsh-ag-rule-input",
+                  "aria-label": "Interval in minutes",
+                  value: everyMinutes,
+                  onChange: (e: React.ChangeEvent<HTMLInputElement>) => setEveryMinutes(e.target.value),
                 })
               )
-            : h(
+            : kind === "cron"
+              ? h(
+                  "div",
+                  { className: "dsh-ag-rule-row" },
+                  h(
+                    "span",
+                    { className: "dsh-ag-rule-label" },
+                    "Cron expression",
+                    h("span", { className: "dsh-ag-rule-label-sub" }, localTz)
+                  ),
+                  h("input", {
+                    type: "text",
+                    className: "dsh-ag-rule-input dsh-ag-mono",
+                    placeholder: "0 9 * * 1-5",
+                    "aria-label": "Cron expression",
+                    value: cronExpr,
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setCronExpr(e.target.value),
+                  })
+                )
+              : h(
+                  "div",
+                  { className: "dsh-ag-rule-row" },
+                  h(
+                    "span",
+                    { className: "dsh-ag-rule-label" },
+                    "Time",
+                    h("span", { className: "dsh-ag-rule-label-sub" }, localTz)
+                  ),
+                  h("input", {
+                    type: "time",
+                    className: "dsh-ag-rule-input",
+                    "aria-label": `Time (${localTz})`,
+                    value: dailyTime,
+                    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setDailyTime(e.target.value),
+                  })
+                ),
+          kind === "weekly"
+            ? h(
                 "div",
-                { className: "dsh-ag-field" },
-                h("label", null, `Time (${localTz})`),
-                h(Input, {
-                  type: "time",
-                  value: dailyTime,
-                  onChange: (e: React.ChangeEvent<HTMLInputElement>) => setDailyTime(e.target.value),
-                })
-              )
-      ),
-      kind === "weekly"
-        ? h(
-            "div",
-            { className: "dsh-ag-field" },
-            h("label", null, "Weekdays"),
-            h(
-              "div",
-              { className: "dsh-ag-day-pills" },
-              dayNames.map(([num, label]) =>
+                { className: "dsh-ag-rule-row" },
+                h("span", { className: "dsh-ag-rule-label" }, "Weekdays"),
                 h(
-                  Button,
-                  {
-                    key: num,
-                    size: "sm",
-                    variant: weekdays.includes(num) ? "primary" : "outline",
-                    onClick: () => toggleDay(num),
-                  },
-                  label
+                  "div",
+                  { className: "dsh-ag-day-pills" },
+                  dayNames.map(([num, label]) =>
+                    h(
+                      Button,
+                      {
+                        key: num,
+                        size: "sm",
+                        variant: weekdays.includes(num) ? "primary" : "outline",
+                        onClick: () => toggleDay(num),
+                      },
+                      label
+                    )
+                  )
                 )
               )
-            )
-          )
-        : null,
-      h(
-        "div",
-        { className: "dsh-ag-field" },
-        h("label", null, "Session mode"),
-        h(
-          "select",
-          {
-            className: "dsh-ag-select dsh-ag-select-full",
+            : null,
+          h(RuleSelectRow, {
+            label: "Session mode",
             value: mode,
-            onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setMode(e.target.value as any),
-          },
-          h("option", { value: "persistent" }, "Direct agent session (retains context between runs)"),
-          h("option", { value: "fresh" }, "Fresh session per run (delegates via invoke_sandbox_agent)")
+            options: SCHEDULE_MODE_OPTIONS,
+            onChange: (v) => setMode(v as "persistent" | "fresh"),
+          })
         )
       )
     )
@@ -1204,6 +1347,8 @@ function SyncModal(props: {
     Modal,
     {
       open: true,
+      className: "dsh-ag-modal-dialog",
+      contentClassName: "dsh-ag-modal-content",
       onClose: () => { if (!props.busy) props.onClose(); },
       title: `Sync files — ${props.agent.name}`,
       closeLabel: "Close",
@@ -1289,10 +1434,24 @@ function TeamChatModal(props: {
     }
   };
 
+  const leadOptions = React.useMemo<SelectOption[]>(
+    () => [
+      { value: "", label: "Default workspace (host lead)", description: "Coordinates from host workspace" },
+      ...props.agents.map((a) => ({
+        value: a.id,
+        label: a.name,
+        description: `Runs inside ${a.sandboxName}`,
+      })),
+    ],
+    [props.agents]
+  );
+
   return h(
     Modal,
     {
       open: true,
+      className: "dsh-ag-modal-dialog",
+      contentClassName: "dsh-ag-modal-content",
       onClose: () => { if (!props.busy) props.onClose(); },
       title: "Start team chat",
       closeLabel: "Close",
@@ -1326,16 +1485,12 @@ function TeamChatModal(props: {
           "div",
           { className: "dsh-ag-field" },
           h("label", null, "Team lead"),
-          h(
-            "select",
-            {
-              className: "dsh-ag-select dsh-ag-select-full",
-              value: leadAgentId,
-              onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setLeadAgentId(e.target.value),
-            },
-            h("option", { value: "" }, "Default workspace (host lead)"),
-            props.agents.map((a) => h("option", { key: a.id, value: a.id }, `${a.name} (${a.sandboxName})`))
-          )
+          h(FieldSelect, {
+            ariaLabel: "Team lead",
+            value: leadAgentId,
+            options: leadOptions,
+            onChange: setLeadAgentId,
+          })
         )
       ),
       props.agents.length > 0

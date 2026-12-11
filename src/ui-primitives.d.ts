@@ -59,6 +59,7 @@ declare module "@deepseek-ai/dsh-client-ui-primitives" {
     align?: "start" | "end";
     side?: "bottom" | "top" | "right";
     portal?: boolean;
+    minWidthFromAnchor?: boolean;
     dense?: boolean;
     compact?: boolean;
     autoFocus?: boolean;

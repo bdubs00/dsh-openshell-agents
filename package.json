@@ -1,6 +1,6 @@
 {
   "name": "dsh-openshell-agents",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Isolated specialist Agents for DeepSeek Harness backed by NVIDIA OpenShell sandboxes, registered as native DSH Agent Presets with Agent Teams integration and autonomous scheduling",
   "license": "MIT",
   "repository": {
