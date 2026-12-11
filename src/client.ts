@@ -1,4 +1,30 @@
 import * as React from "react";
+import {
+  Button,
+  IconAgentPresetOutlineRegular,
+  IconChevronDownOutlineRegular,
+  IconClockOutlineRegular,
+  IconCloseOutlineRegular,
+  IconDownloadOutlineRegular,
+  IconEllipsisOutlineRegular,
+  IconNewChatOutlineRegular,
+  IconPauseOutlineRegular,
+  IconPlayOutlineRegular,
+  IconPlusOutlineRegular,
+  IconRefreshOutlineRegular,
+  IconRightUpOutlineRegular,
+  IconSearchOutlineRegular,
+  IconSparkleRegular,
+  IconTrashOutlineRegular,
+  IconUploadOutlineRegular,
+  IconUsersOutlineRegular,
+  Input,
+  Menu,
+  MenuItemButton,
+  Modal,
+  Switch,
+  Tooltip,
+} from "@deepseek-ai/dsh-client-ui-primitives";
 import type {
   AgentDefinition,
   AgentLifecycleAction,
@@ -17,8 +43,9 @@ const h = React.createElement;
 const PANEL_ID = "agents";
 const PANEL_ORDER = -10;
 const NS = "dsh-openshell-agents";
-const STYLE_ID = "dsh-os-agents-ui-style";
+const STYLE_ID = "dsh-os-agents-ui-style-v3";
 const API_PREFIX = "/api/dsh-openshell-agents";
+const PRESET_PREFIX = "agent:";
 const MUTATION_HEADERS: Record<string, string> = {
   "content-type": "application/json",
   "x-dsh-openshell-agents": "1",
@@ -36,6 +63,18 @@ interface ClientContext {
   effect?(callback: () => void | (() => void), label?: string): (() => void) | void;
   inject?(deps: readonly string[], callback: (scope: any) => void | (() => void)): (() => void) | void;
   get?<T = any>(key: string): T | undefined;
+}
+
+interface UiWorkspaceServiceLike {
+  openSession?(sessionId: string): void;
+  startSession?(
+    workspaceId?: string,
+    options?: { clearPreviousDraft?: boolean; agentPreset?: string }
+  ): void;
+}
+
+interface LayoutServiceLike {
+  selectPanel?(id: string | null): void;
 }
 
 function resolveApiUrl(path: string): string {
@@ -70,85 +109,156 @@ async function callApi<T = any>(subpath: string, init?: RequestInit): Promise<T>
 }
 
 const CSS = `
-.dsh-ag-root{box-sizing:border-box;height:100%;min-height:0;overflow-y:auto;display:flex;flex-direction:column;align-items:center;padding:28px clamp(16px,4vw,44px) 56px;color:var(--dsw-alias-label-primary,#ececec);font-family:inherit}
-.dsh-ag-wrap{width:100%;max-width:980px;display:flex;flex-direction:column;gap:20px}
-.dsh-ag-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap}
-.dsh-ag-title-box{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
-.dsh-ag-title{margin:0;font-size:22px;font-weight:600;line-height:28px;color:var(--dsw-alias-label-primary,#ececec)}
-.dsh-ag-sub{margin:0;font-size:13px;line-height:19px;color:var(--dsw-alias-label-secondary,#9b9b9b)}
-.dsh-ag-head-actions{display:flex;align-items:center;gap:8px;flex-shrink:0;flex-wrap:wrap}
-.dsh-ag-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:32px;padding:0 12px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.12));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,0.04));color:var(--dsw-alias-label-primary,#ececec);font-size:13px;font-weight:500;cursor:pointer;transition:background .15s,border-color .15s,opacity .15s;white-space:nowrap}
-.dsh-ag-btn:hover:not(:disabled){background:var(--dsw-alias-bg-hover,rgba(255,255,255,0.09))}
-.dsh-ag-btn:disabled{opacity:.5;cursor:not-allowed}
-.dsh-ag-btn-primary{background:var(--dsw-alias-brand-primary,#d97757);border-color:transparent;color:#fff}
-.dsh-ag-btn-primary:hover:not(:disabled){filter:brightness(1.08);background:var(--dsw-alias-brand-primary,#d97757)}
-.dsh-ag-btn-danger{color:#ef4444;border-color:rgba(239,68,68,0.35)}
-.dsh-ag-btn-danger:hover:not(:disabled){background:rgba(239,68,68,0.12)}
-.dsh-ag-btn-sm{height:28px;padding:0 10px;font-size:12px;border-radius:7px}
-.dsh-ag-banner{padding:10px 14px;border-radius:10px;font-size:13px;line-height:18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
-.dsh-ag-banner-ok{background:rgba(34,197,94,0.12);border:1px solid rgba(34,197,94,0.3);color:#4ade80}
-.dsh-ag-banner-err{background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.3);color:#f87171}
-.dsh-ag-banner-warn{background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.3);color:#fbbf24}
-.dsh-ag-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,420px),1fr));gap:14px}
-.dsh-ag-card{display:flex;flex-direction:column;gap:12px;padding:16px 18px;border-radius:12px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.1));background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,0.03))}
-.dsh-ag-card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
-.dsh-ag-card-id{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
-.dsh-ag-name-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.dsh-ag-name{font-size:15px;font-weight:600;color:var(--dsw-alias-label-primary,#ececec)}
-.dsh-ag-slug{font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--dsw-alias-label-tertiary,#888);background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,0.05));padding:1px 6px;border-radius:5px}
-.dsh-ag-status{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:500;padding:2px 8px;border-radius:999px;border:1px solid transparent;flex-shrink:0}
-.dsh-ag-dot{width:7px;height:7px;border-radius:999px;display:inline-block}
-.dsh-ag-st-ready{background:rgba(34,197,94,0.12);color:#4ade80;border-color:rgba(34,197,94,0.25)}
-.dsh-ag-st-ready .dsh-ag-dot{background:#22c55e}
-.dsh-ag-st-sleeping{background:rgba(245,158,11,0.12);color:#fbbf24;border-color:rgba(245,158,11,0.25)}
-.dsh-ag-st-sleeping .dsh-ag-dot{background:#f59e0b}
-.dsh-ag-st-stopped,.dsh-ag-st-not-created{background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,0.05));color:var(--dsw-alias-label-secondary,#9b9b9b);border-color:var(--dsw-alias-border-l2,rgba(255,255,255,0.08))}
-.dsh-ag-st-stopped .dsh-ag-dot,.dsh-ag-st-not-created .dsh-ag-dot{background:#737373}
-.dsh-ag-st-creating{background:rgba(59,130,246,0.12);color:#60a5fa;border-color:rgba(59,130,246,0.25)}
-.dsh-ag-st-creating .dsh-ag-dot{background:#3b82f6}
-.dsh-ag-st-error{background:rgba(239,68,68,0.12);color:#f87171;border-color:rgba(239,68,68,0.25)}
-.dsh-ag-st-error .dsh-ag-dot{background:#ef4444}
-.dsh-ag-desc{margin:0;font-size:13px;line-height:19px;color:var(--dsw-alias-label-secondary,#a3a3a3)}
-.dsh-ag-pills{display:flex;flex-wrap:wrap;gap:6px}
-.dsh-ag-pill{font-size:11px;line-height:16px;padding:2px 8px;border-radius:6px;background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,0.05));color:var(--dsw-alias-label-secondary,#a3a3a3);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.08))}
-.dsh-ag-actions{display:flex;flex-wrap:wrap;gap:7px;padding-top:4px;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.08))}
-.dsh-ag-more-bar{display:flex;flex-wrap:wrap;gap:6px;padding-top:6px;border-top:1px dashed var(--dsw-alias-border-l2,rgba(255,255,255,0.08))}
-.dsh-ag-sublist{display:flex;flex-direction:column;gap:4px;padding-top:4px}
-.dsh-ag-sublabel{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--dsw-alias-label-tertiary,#888)}
-.dsh-ag-chips{display:flex;flex-wrap:wrap;gap:6px}
-.dsh-ag-chip{font-size:12px;padding:3px 9px;border-radius:6px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.1));background:transparent;color:var(--dsw-alias-label-primary,#ececec);cursor:pointer;max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.dsh-ag-chip:hover{background:var(--dsw-alias-bg-hover,rgba(255,255,255,0.08))}
-.dsh-ag-empty{padding:36px 24px;border-radius:14px;border:1px dashed var(--dsw-alias-border-l2,rgba(255,255,255,0.14));text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;background:var(--dsw-alias-bg-layer-1,rgba(255,255,255,0.02))}
-.dsh-ag-empty-title{margin:0;font-size:16px;font-weight:600}
-.dsh-ag-empty-desc{margin:0;font-size:13px;color:var(--dsw-alias-label-secondary,#9b9b9b);max-width:520px;line-height:20px}
-.dsh-ag-empty-btns{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:4px}
-.dsh-ag-backdrop{position:fixed;inset:0;background:rgba(0,0,0,0.62);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px}
-.dsh-ag-modal{width:100%;max-width:580px;max-height:90vh;overflow-y:auto;border-radius:14px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.14));background:var(--dsw-alias-bg-base,#1c1c1e);color:var(--dsw-alias-label-primary,#ececec);padding:20px 22px;display:flex;flex-direction:column;gap:14px;box-shadow:0 20px 50px rgba(0,0,0,0.45)}
-.dsh-ag-modal-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.dsh-ag-modal-title{margin:0;font-size:17px;font-weight:600}
-.dsh-ag-field{display:flex;flex-direction:column;gap:5px}
-.dsh-ag-label{font-size:12px;font-weight:500;color:var(--dsw-alias-label-primary,#ececec)}
-.dsh-ag-hint{font-size:11px;color:var(--dsw-alias-label-tertiary,#8e8e93);line-height:16px}
-.dsh-ag-input,.dsh-ag-textarea,.dsh-ag-select{box-sizing:border-box;width:100%;border-radius:8px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.15));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,0.05));color:var(--dsw-alias-label-primary,#ececec);font-size:13px;font-family:inherit;padding:8px 10px;outline:none}
-.dsh-ag-input:focus,.dsh-ag-textarea:focus,.dsh-ag-select:focus{border-color:var(--dsw-alias-brand-primary,#d97757)}
-.dsh-ag-textarea{min-height:84px;resize:vertical;line-height:19px}
-.dsh-ag-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
-@media (max-width:540px){.dsh-ag-row{grid-template-columns:1fr}}
-.dsh-ag-check{display:flex;align-items:flex-start;gap:9px;cursor:pointer;font-size:13px;line-height:18px}
-.dsh-ag-check input{margin-top:3px;accent-color:var(--dsw-alias-brand-primary,#d97757)}
-.dsh-ag-roster{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.1));background:var(--dsw-alias-bg-layer-2,rgba(255,255,255,0.03))}
-.dsh-ag-modal-foot{display:flex;justify-content:flex-end;gap:8px;padding-top:8px;border-top:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.1))}
-.dsh-ag-logbox{margin:0;padding:12px;border-radius:8px;background:rgba(0,0,0,0.35);border:1px solid var(--dsw-alias-border-l2,rgba(255,255,255,0.1));font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;line-height:17px;max-height:55vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
+.dsh-ag-page{display:flex;width:100%;height:100%;min-width:0;min-height:0;overflow:hidden;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-size:14px;line-height:1.6}
+.dsh-ag-list-pane{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
+.dsh-ag-scroll{flex:1;min-height:0;overflow:auto;scrollbar-gutter:stable;--dsh-scrollbar-width:9px;--dsh-scrollbar-thumb-border:2px}
+.dsh-ag-content{max-width:calc(960px + 2 * clamp(24px,4vw,48px));margin:0 auto;padding:0 clamp(24px,4vw,48px) 48px;display:flex;flex-direction:column;box-sizing:border-box;min-height:100%}
+@media (max-width:767px){.dsh-ag-content{padding-inline:20px}}
+
+.dsh-ag-heading{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:16px;padding-top:28px;margin-bottom:24px}
+[data-platform="darwin"] .dsh-ag-heading{padding-top:calc(28px + var(--dsh-frame-top-clearance,0px))}
+.dsh-ag-heading h1{flex:0 1 auto;min-width:0;max-width:100%;margin:0;font-size:20px;line-height:28px;font-weight:500}
+.dsh-ag-creation-actions{display:flex;flex:none;align-items:center;gap:12px;white-space:nowrap}
+.dsh-ag-header-action{height:32px;font-size:13px;line-height:20px;padding:0 12px;border-radius:var(--dsw-radius-md)}
+.dsh-ag-create-group{display:inline-flex;align-items:stretch}
+.dsh-ag-create-primary{border-top-right-radius:0;border-bottom-right-radius:0}
+.dsh-ag-create-more{height:32px;width:32px;padding:0;border-radius:0 var(--dsw-radius-md) var(--dsw-radius-md) 0;border-left:0.5px solid color-mix(in srgb,var(--dsw-alias-label-primary-foreground) 30%,transparent)}
+.dsh-ag-create-menu [role="menuitem"]{gap:10px;padding:6px 12px}
+
+.dsh-ag-filters{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:14px}
+.dsh-ag-filter-tabs{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px}
+.dsh-ag-filter-tab{display:inline-flex;flex:none;align-items:center;height:28px;padding:0 10px;border:0;border-radius:var(--dsw-radius-sm);background:transparent;color:var(--dsw-alias-label-tertiary);font:inherit;font-size:14px;line-height:22px;white-space:nowrap;cursor:pointer}
+@media (hover:hover){.dsh-ag-filter-tab:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-ag-filter-tab-active{background:var(--dsw-alias-interactive-bg-hover);color:var(--dsw-alias-label-primary)}
+
+.dsh-ag-search-tools{--ag-search-h:36px;display:flex;align-items:center;gap:8px;margin-bottom:16px}
+.dsh-ag-search-field{box-sizing:border-box;display:flex;flex:1;min-width:0;align-items:center;height:var(--ag-search-h);margin:0;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);color:var(--dsw-alias-label-tertiary);transition:border-color 0.15s}
+@media (hover:hover){.dsh-ag-search-field:hover{border-color:var(--dsw-alias-border-l2)}}
+.dsh-ag-search-field:focus-within{border-color:var(--dsw-alias-state-business-primary)}
+.dsh-ag-search-field > :first-child{flex:1;min-width:0;height:100%;padding:0;border:0;border-radius:0;background:transparent}
+.dsh-ag-search-field > :first-child:focus-within{border-color:transparent}
+.dsh-ag-search-field > :first-child svg{width:14px;height:14px}
+.dsh-ag-search-field input::placeholder{color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-search-field input:focus-visible{outline:none}
+.dsh-ag-search-field input::-webkit-search-cancel-button{display:none}
+.dsh-ag-search-clear{flex:none;width:28px;height:28px;margin-right:-6px;padding:0;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-search-clear svg{width:14px;height:14px}
+.dsh-ag-catalog-more{width:var(--ag-search-h);height:var(--ag-search-h);padding:0}
+.dsh-ag-catalog-more[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-hover)}
+
+.dsh-ag-notice{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:9px;margin:0 0 16px;padding:10px 14px;border-radius:var(--dsw-radius-lg);background:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-secondary);font-size:12px;line-height:20px}
+.dsh-ag-notice-err{color:var(--dsw-alias-state-error-primary)}
+.dsh-ag-notice p{flex:1;min-width:0;margin:0}
+
+.dsh-ag-list{display:flex;flex-direction:column;flex:1 0 auto}
+.dsh-ag-list-rows{display:flex;flex-direction:column;gap:2px;margin:0;padding:0;list-style:none}
+.dsh-ag-row-item{position:relative;display:flex;align-items:center}
+.dsh-ag-row{display:flex;align-items:flex-start;justify-content:flex-start;gap:12px;width:100%;height:auto;padding:8px;padding-right:40px;border-radius:var(--dsw-radius-lg);text-align:left;white-space:normal}
+@media (hover:hover){.dsh-ag-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-ag-row-selected{background:var(--dsw-alias-interactive-bg-hover)}
+.dsh-ag-row-glyph{flex:none;width:16px;height:20px;margin-top:2px;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-row-content{display:flex;flex:1;flex-direction:column;min-width:0}
+.dsh-ag-row-title{overflow:hidden;font-weight:500;line-height:23px;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ag-row-summary{display:block;margin-top:2px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:21px;overflow-wrap:anywhere}
+.dsh-ag-meta{color:inherit;font-size:13px;line-height:21px}
+.dsh-ag-meta + .dsh-ag-meta::before{content:" · ";padding:0 2px}
+.dsh-ag-row-dim .dsh-ag-row-title{color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-row-dim .dsh-ag-row-summary{color:var(--dsw-alias-label-caption)}
+@media (hover:hover){.dsh-ag-row-dim:hover .dsh-ag-row-title{color:inherit}.dsh-ag-row-dim:hover .dsh-ag-row-summary{color:var(--dsw-alias-label-tertiary)}}
+.dsh-ag-row-dim.dsh-ag-row-selected .dsh-ag-row-title{color:inherit}
+.dsh-ag-row-dim.dsh-ag-row-selected .dsh-ag-row-summary{color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-row-quick{position:absolute;right:8px;top:50%;transform:translateY(-50%);width:28px;height:28px;padding:0;color:var(--dsw-alias-label-tertiary);opacity:0;transition:opacity 0.12s}
+.dsh-ag-row-item:hover .dsh-ag-row-quick,.dsh-ag-row-item:focus-within .dsh-ag-row-quick{opacity:1}
+@media (hover:none){.dsh-ag-row-quick{opacity:1}}
+
+.dsh-ag-empty{display:flex;align-items:center;flex-direction:column;padding:48px 20px;text-align:center;color:var(--dsw-alias-label-tertiary);font-size:14px}
+.dsh-ag-empty-glyph{margin-bottom:12px;color:var(--dsw-alias-label-caption)}
+.dsh-ag-empty h2{margin:0 0 8px;color:var(--dsw-alias-label-tertiary);font-size:14px;line-height:1.6;font-weight:400}
+.dsh-ag-empty-action{margin-top:14px}
+
+.dsh-ag-recs{container-type:inline-size;margin-top:8px}
+.dsh-ag-recs-heading{margin:0 0 6px;padding:0 12px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px;font-weight:500}
+.dsh-ag-rec-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 16px;margin:0;padding:0;list-style:none}
+@container (max-width:600px){.dsh-ag-rec-grid{grid-template-columns:minmax(0,1fr)}}
+.dsh-ag-rec{display:flex;align-items:flex-start;justify-content:flex-start;gap:14px;width:100%;height:auto;padding:12px;border-radius:var(--dsw-radius-lg);text-align:left;white-space:normal}
+.dsh-ag-rec-tile{display:flex;flex:none;align-items:center;justify-content:center;width:40px;height:40px;border-radius:var(--dsw-radius-md);background:var(--dsw-alias-illustration-background,var(--dsw-alias-bg-layer-1));color:var(--dsw-alias-state-business-primary)}
+.dsh-ag-rec-body{display:flex;flex-direction:column;flex:1;min-width:0}
+.dsh-ag-rec-title{font-weight:500;line-height:22px;color:var(--dsw-alias-label-primary)}
+.dsh-ag-rec-desc{margin-top:2px;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:20px}
+.dsh-ag-rec-meta{margin-top:6px;color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+
+.dsh-ag-detail{--detail-gutter:24px;position:relative;display:flex;flex:0 0 47%;flex-direction:column;min-width:0;min-height:0;border-left:0.5px solid var(--dsw-alias-border-l4);background:var(--dsw-alias-bg-base)}
+.dsh-ag-detail:focus-visible{outline:none}
+.dsh-ag-detail-bar{display:flex;flex-shrink:0;align-items:center;justify-content:space-between;gap:20px;height:44px;min-height:44px;padding:0 var(--detail-gutter);border-bottom:0.5px solid var(--dsw-alias-border-l3)}
+.dsh-ag-create-title{margin:0;font:inherit;font-weight:500}
+.dsh-ag-detail-tabs{display:flex;flex:1 1 auto;align-self:flex-end;gap:28px;min-width:0;padding-bottom:1px;margin-bottom:-1px;overflow-x:auto;scrollbar-width:none}
+.dsh-ag-detail-tabs::-webkit-scrollbar{display:none}
+.dsh-ag-detail-tab{flex:none;position:relative;padding:0 0 13px;border:none;background:transparent;font-size:13px;line-height:16px;font-weight:500;color:var(--dsw-alias-label-tertiary);cursor:pointer}
+.dsh-ag-detail-tab::after{content:"";position:absolute;right:0;bottom:-1px;left:0;height:2px;border-radius:2px;background:transparent}
+.dsh-ag-detail-tab[aria-selected="true"]{color:var(--dsw-alias-state-business-primary)}
+.dsh-ag-detail-tab[aria-selected="true"]::after{background:var(--dsw-alias-state-business-primary)}
+.dsh-ag-detail-actions{display:flex;flex:none;align-items:center;gap:4px;margin-right:-8px}
+.dsh-ag-detail-icon-btn{flex:none;width:28px;height:28px;padding:0;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-detail-scroll{flex:1;min-height:0;overflow:auto;padding:24px var(--detail-gutter) 28px;scrollbar-gutter:stable;--dsh-scrollbar-width:9px;--dsh-scrollbar-thumb-border:2px}
+.dsh-ag-detail-name{margin:0 0 4px;font-size:20px;line-height:28px;font-weight:500;overflow-wrap:anywhere}
+.dsh-ag-detail-sub{margin:0 0 16px;color:var(--dsw-alias-label-tertiary);font-size:13px;line-height:20px}
+.dsh-ag-detail-desc{margin:0 0 18px;color:var(--dsw-alias-label-secondary);font-size:13.5px;line-height:21px}
+.dsh-ag-detail-cta{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:22px}
+
+.dsh-ag-section{margin-top:22px}
+.dsh-ag-section-title{margin:0 0 8px;font-size:13px;line-height:20px;font-weight:500;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-rule-rows{display:flex;flex-direction:column;min-width:0;padding:0 12px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-lg)}
+.dsh-ag-rule-row{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:44px;border-bottom:0.5px solid var(--dsw-alias-border-l3)}
+.dsh-ag-rule-rows > :last-child{border-bottom:0}
+.dsh-ag-rule-label{flex:none;color:var(--dsw-alias-label-primary);font-size:13.5px;line-height:1.5}
+.dsh-ag-rule-val{flex:0 1 auto;min-width:0;text-align:right;color:var(--dsw-alias-label-secondary);font-size:13.5px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dsh-ag-mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px}
+
+.dsh-ag-sub-rows{display:flex;flex-direction:column;gap:2px;margin:0 -8px}
+.dsh-ag-sub-row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;height:auto;padding:7px 8px;border-radius:var(--dsw-radius-md);text-align:left;font-size:13px;line-height:20px}
+.dsh-ag-sub-row-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dsw-alias-label-primary)}
+.dsh-ag-sub-row-meta{flex:none;color:var(--dsw-alias-label-tertiary);font-size:12px}
+
+.dsh-ag-editor{display:grid;gap:18px;min-width:0}
+.dsh-ag-field{display:grid;gap:6px;font-size:13.5px;min-width:0}
+.dsh-ag-field > label{margin:0;font-weight:500;font-size:13px;color:var(--dsw-alias-label-secondary)}
+.dsh-ag-field-hint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:18px}
+.dsh-ag-field-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media (max-width:520px){.dsh-ag-field-row{grid-template-columns:1fr}}
+.dsh-ag-instruction{box-sizing:border-box;display:block;width:100%;min-height:92px;margin:0;padding:10px 12px;border:0.5px solid var(--dsw-alias-border-l3);border-radius:var(--dsw-radius-md);outline:0;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;line-height:21px;resize:vertical;transition:border-color 0.15s}
+@media (hover:hover){.dsh-ag-instruction:hover{border-color:var(--dsw-alias-border-l2)}}
+.dsh-ag-instruction:focus{border-color:var(--dsw-alias-state-business-primary)}
+.dsh-ag-instruction::placeholder{color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-select{box-sizing:border-box;height:32px;padding:0 8px;border:0;border-radius:var(--dsw-radius-md);background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13.5px;text-align:right;cursor:pointer;outline:none;max-width:240px}
+@media (hover:hover){.dsh-ag-select:hover{background:var(--dsw-alias-interactive-bg-hover)}}
+.dsh-ag-select option{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary)}
+.dsh-ag-select-full{width:100%;max-width:none;height:36px;padding:0 10px;border:0.5px solid var(--dsw-alias-border-l3);text-align:left;background:var(--dsw-alias-bg-base)}
+.dsh-ag-select-full:focus{border-color:var(--dsw-alias-state-business-primary)}
+.dsh-ag-save-footer{display:flex;flex-wrap:wrap;flex-shrink:0;align-items:center;justify-content:flex-end;gap:8px;padding:16px var(--detail-gutter);border-top:0.5px solid var(--dsw-alias-border-l4);background:var(--dsw-alias-bg-base)}
+.dsh-ag-save-footer > button{height:32px;font-size:13px}
+.dsh-ag-save-err{flex:1;min-width:0;color:var(--dsw-alias-state-error-primary);font-size:12px;line-height:18px}
+
+.dsh-ag-log-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.dsh-ag-logbox{margin:0;padding:12px 14px;border-radius:var(--dsw-radius-lg);border:0.5px solid var(--dsw-alias-border-l3);background:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-secondary);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;line-height:18px;max-height:65vh;overflow:auto;white-space:pre-wrap;word-break:break-word}
+
+.dsh-ag-modal-form{display:grid;gap:16px}
+.dsh-ag-modal-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.dsh-ag-delete-btn{color:var(--dsw-alias-state-error-primary);--dsh-button-outline-color:var(--dsw-alias-state-error-primary)}
+.dsh-ag-check-row{display:flex;align-items:flex-start;gap:10px;cursor:pointer;font-size:13.5px;line-height:20px}
+.dsh-ag-check-row input{margin-top:3px}
+.dsh-ag-roster-box{display:flex;flex-direction:column;gap:8px;padding:10px 12px;border-radius:var(--dsw-radius-lg);border:0.5px solid var(--dsw-alias-border-l3)}
+.dsh-ag-day-pills{display:flex;flex-wrap:wrap;gap:6px}
+
 .dsh-ag-env-row{cursor:pointer}
 .dsh-ag-env-place{display:flex;flex-wrap:wrap;align-items:baseline;min-width:0;height:1lh;overflow:hidden;white-space:nowrap}
 .dsh-ag-env-name{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;font-weight:500}
-.dsh-ag-env-detail{flex:1 1 0;min-width:4em;overflow:hidden;color:var(--dsw-alias-label-tertiary,#8a8a8a);text-overflow:ellipsis}
+.dsh-ag-env-detail{flex:1 1 0;min-width:4em;overflow:hidden;color:var(--dsw-alias-label-tertiary);text-overflow:ellipsis}
 .dsh-ag-env-detail::before{padding:0 4px;content:"·"}
-.dsh-ag-chat-badge{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;border:1px solid rgba(217,119,87,0.35);background:rgba(217,119,87,0.12);color:var(--dsw-alias-label-primary,#ececec);font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;transition:background .15s,border-color .15s}
-.dsh-ag-chat-badge:hover{background:rgba(217,119,87,0.2);border-color:rgba(217,119,87,0.55)}
-.dsh-ag-chat-badge-sb{color:var(--dsw-alias-label-secondary,#a3a3a3);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
-.dsh-ag-row-lead{display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-brand-primary,#d97757);opacity:0.9}
-.dsh-ag-row-hover{font-size:11.5px;color:var(--dsw-alias-label-secondary,#a3a3a3);display:flex;align-items:center;gap:6px;padding:2px 0}
+.dsh-ag-row-lead{display:inline-flex;align-items:center;justify-content:center;color:var(--dsw-alias-label-tertiary)}
+.dsh-ag-row-hover{font-size:12px;color:var(--dsw-alias-label-tertiary);display:flex;align-items:center;gap:6px;padding:2px 0}
+
+@media (max-width:1100px){.dsh-ag-detail{--detail-gutter:20px}}
+@media (max-width:760px){.dsh-ag-has-details .dsh-ag-list-pane{display:none}.dsh-ag-detail{flex-basis:100%;border-left:0}.dsh-ag-detail-scroll{padding-top:20px}}
 `;
 
 function ensureStyles(): void {
@@ -160,7 +270,7 @@ function ensureStyles(): void {
   (document.head ?? document.documentElement).appendChild(el);
 }
 
-function AgentsSidebarIcon(props: { size?: number }) {
+function SandboxCubeIcon(props: { size?: number; className?: string }) {
   const size = typeof props?.size === "number" ? props.size : 16;
   return h(
     "svg",
@@ -168,31 +278,7 @@ function AgentsSidebarIcon(props: { size?: number }) {
       viewBox: "0 0 16 16",
       width: size,
       height: size,
-      fill: "none",
-      stroke: "currentColor",
-      strokeWidth: 1.4,
-      strokeLinecap: "round",
-      strokeLinejoin: "round",
-      "aria-hidden": "true",
-      focusable: "false",
-    } as React.SVGProps<SVGSVGElement>,
-    h("rect", { x: 2.5, y: 4.5, width: 11, height: 8.5, rx: 2.2 }),
-    h("path", { d: "M8 2v2.5" }),
-    h("circle", { cx: 8, cy: 1.7, r: 0.7, fill: "currentColor", stroke: "none" }),
-    h("circle", { cx: 6, cy: 8.5, r: 0.9, fill: "currentColor", stroke: "none" }),
-    h("circle", { cx: 10, cy: 8.5, r: 0.9, fill: "currentColor", stroke: "none" }),
-    h("path", { d: "M6 11h4" })
-  );
-}
-
-function SandboxCubeIcon(props: { size?: number }) {
-  const size = typeof props?.size === "number" ? props.size : 16;
-  return h(
-    "svg",
-    {
-      viewBox: "0 0 16 16",
-      width: size,
-      height: size,
+      className: props.className,
       fill: "none",
       stroke: "currentColor",
       strokeWidth: 1.35,
@@ -208,7 +294,7 @@ function SandboxCubeIcon(props: { size?: number }) {
   );
 }
 
-// Shared reactive cache so header badges, hero badges, Environment row, and sidebar session rows stay in sync.
+// Shared reactive cache so Environment row & sidebar session rows stay synchronized.
 let cachedAgents: AgentView[] = [];
 let cachedSessionMap: Record<string, SessionAgentIdentity> = {};
 let cacheFetchedAt = 0;
@@ -254,44 +340,80 @@ function useAgentsCache(active = true): { agents: AgentView[]; sessionMap: Recor
   return { agents: cachedAgents, sessionMap: cachedSessionMap };
 }
 
-function resolveSessionAgentInfo(
-  sessionId: string | undefined,
-  envSel: { id?: string; cwd?: string } | null | undefined,
-  agents: AgentView[],
-  sessionMap: Record<string, SessionAgentIdentity>
-): { agentName: string; agentId?: string; sandboxName: string; cwd: string; networkPreset?: NetworkPreset } | null {
-  const mapped = sessionId ? sessionMap[sessionId] : undefined;
-  const sandboxId = typeof envSel?.id === "string" && envSel.id ? envSel.id : mapped?.sandboxName;
-  if (!sandboxId) return null;
-  const matched = agents.find((a) => a.sandboxName === sandboxId) ?? (mapped ? agents.find((a) => a.id === mapped.agentId) : undefined);
-  return {
-    agentName: matched?.name || mapped?.agentName || "OpenShell Agent",
-    agentId: matched?.id || mapped?.agentId,
-    sandboxName: sandboxId,
-    cwd: typeof envSel?.cwd === "string" && envSel.cwd ? envSel.cwd : "/workspace",
-    networkPreset: matched?.networkPreset || mapped?.networkPreset,
-  };
+function agentIdFromPreset(presetId: unknown): string | undefined {
+  if (typeof presetId !== "string" || !presetId.startsWith(PRESET_PREFIX)) return undefined;
+  const slug = presetId.slice(PRESET_PREFIX.length).trim();
+  return slug || undefined;
 }
 
-function statusLabel(status: AgentView["status"]): string {
+function statusText(status: AgentView["status"]): string {
   switch (status) {
-    case "ready": return "Ready";
+    case "ready": return "Running";
     case "sleeping": return "Sleeping";
     case "stopped": return "Stopped";
     case "creating": return "Starting…";
     case "not-created": return "Idle";
-    default: return "Attention";
+    default: return "Needs attention";
   }
 }
 
-function networkLabel(agent: Pick<AgentDefinition, "networkPreset" | "networkAccess" | "customDomains">): string {
+function networkShortLabel(agent: Pick<AgentDefinition, "networkPreset" | "networkAccess" | "customDomains">): string {
   if (agent.networkPreset === "offline") return "Offline";
-  const suffix = agent.networkAccess === "read-only" ? " · RO" : "";
-  if (agent.networkPreset === "dev") return `Dev Packages${suffix}`;
+  const suffix = agent.networkAccess === "read-only" ? " · Read-only" : "";
+  if (agent.networkPreset === "dev") return `Dev packages${suffix}`;
   if (agent.networkPreset === "research") return `Dev + Research${suffix}`;
   return `Custom (${agent.customDomains.length})${suffix}`;
 }
 
+function formatShortDate(iso: string): string {
+  try {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return "";
+    return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  } catch {
+    return "";
+  }
+}
+
+const STARTER_TEMPLATES: readonly {
+  key: string;
+  title: string;
+  description: string;
+  meta: string;
+  draft: Partial<CreateAgentInput>;
+}[] = [
+  {
+    key: "research",
+    title: "Research Coder",
+    description: "Full-stack coding and technical research with GitHub, npm, PyPI, Go, arXiv, and documentation access.",
+    meta: "Dev + Research · Auto-approve · 2 vCPU",
+    draft: {
+      name: "Research Coder",
+      description: "Full-stack coding and technical research agent with GitHub, package registries, and documentation access.",
+      instructions:
+        "Work methodically inside /workspace. Prefer reproducible scripts, verify builds and tests before reporting back, and keep deliverables neatly organized.",
+      networkPreset: "research",
+      networkAccess: "full",
+      autoApprove: true,
+    },
+  },
+  {
+    key: "offline",
+    title: "Offline Analyst",
+    description: "Air-gapped Python and Go code/data analysis with zero outbound network access from the workspace.",
+    meta: "Offline · Auto-approve · 2 vCPU",
+    draft: {
+      name: "Offline Analyst",
+      description: "Air-gapped Python and Go data and code analysis agent with zero outbound network access.",
+      instructions:
+        "Analyze files uploaded to /workspace completely offline. Produce clear, verifiable reports and scripts without relying on external network calls.",
+      networkPreset: "offline",
+      autoApprove: true,
+    },
+  },
+];
+
+// Native Environment card row in the right sidebar (replaces "This computer" when a session runs in OpenShell).
 function SandboxEnvironmentRow(props: {
   sessionId?: string;
   useProjection?: (key: string) => any;
@@ -301,14 +423,33 @@ function SandboxEnvironmentRow(props: {
   const envSel = typeof props.useProjection === "function"
     ? props.useProjection("workingDirectoryEnvironment")
     : undefined;
+  const presetId = typeof props.useProjection === "function"
+    ? props.useProjection("agentPreset")
+    : undefined;
   const { agents, sessionMap } = useAgentsCache(true);
-  const info = resolveSessionAgentInfo(props.sessionId, envSel, agents, sessionMap);
-  if (!info) return null;
+
+  const presetAgentId = agentIdFromPreset(presetId);
+  const mapped = props.sessionId ? sessionMap[props.sessionId] : undefined;
+  const envHost = typeof envSel?.id === "string" && envSel.id ? envSel.id : undefined;
+
+  // If the session explicitly switched back to a non-agent preset and has no active remote tool environment, yield to "This computer".
+  if (!envHost && !presetAgentId) return null;
+
+  const matched =
+    (envHost ? agents.find((a) => a.sandboxName === envHost) : undefined) ??
+    (presetAgentId ? agents.find((a) => a.id === presetAgentId) : undefined) ??
+    (mapped ? agents.find((a) => a.id === mapped.agentId) : undefined);
+
+  const sandboxName = envHost || matched?.sandboxName || mapped?.sandboxName || (presetAgentId ? `ag-${presetAgentId.slice(0, 16)}` : "");
+  if (!sandboxName) return null;
+
+  const agentName = matched?.name || mapped?.agentName || "OpenShell Agent";
+  const cwd = typeof envSel?.cwd === "string" && envSel.cwd ? envSel.cwd : "/workspace";
 
   const tipLines = [
-    `OpenShell sandbox: ${info.sandboxName}`,
-    `Agent: ${info.agentName}${info.agentId ? ` (@${info.agentId})` : ""}`,
-    `Directory: ${info.cwd}`,
+    `OpenShell sandbox: ${sandboxName}`,
+    `Agent: ${agentName}${matched?.id ? ` (@${matched.id})` : ""}`,
+    `Directory: ${cwd}`,
     "Click to manage in Agents",
   ];
 
@@ -339,38 +480,11 @@ function SandboxEnvironmentRow(props: {
         h(
           "span",
           { className: "dsh-ag-env-place" },
-          h("span", { className: "dsh-ag-env-name" }, info.sandboxName),
-          h("span", { className: "dsh-ag-env-detail" }, info.agentName)
+          h("span", { className: "dsh-ag-env-name" }, sandboxName),
+          h("span", { className: "dsh-ag-env-detail" }, cwd)
         )
       )
     )
-  );
-}
-
-function ChatAgentBadge(props: {
-  sessionId?: string;
-  useProjection?: (key: string) => any;
-  openAgentsPanel: () => void;
-}) {
-  ensureStyles();
-  const envSel = typeof props.useProjection === "function"
-    ? props.useProjection("workingDirectoryEnvironment")
-    : undefined;
-  const { agents, sessionMap } = useAgentsCache(true);
-  const info = resolveSessionAgentInfo(props.sessionId, envSel, agents, sessionMap);
-  if (!info) return null;
-
-  return h(
-    "button",
-    {
-      type: "button",
-      className: "dsh-ag-chat-badge",
-      title: `Talking to ${info.agentName}\nOpenShell sandbox: ${info.sandboxName} (${info.cwd})\nClick to open Agents`,
-      onClick: () => props.openAgentsPanel(),
-    },
-    h(AgentsSidebarIcon, { size: 13 }),
-    h("span", null, info.agentName),
-    h("span", { className: "dsh-ag-chat-badge-sb" }, `· ${info.sandboxName}`)
   );
 }
 
@@ -383,10 +497,10 @@ function SidebarSessionLeadingIcon(props: { sessionId?: string }) {
     "span",
     {
       className: "dsh-ag-row-lead",
-      title: `Agent: ${info.agentName} (${info.sandboxName})`,
+      title: `${info.agentName} · ${info.sandboxName}`,
       "aria-label": `Agent: ${info.agentName}`,
     },
-    h(AgentsSidebarIcon, { size: 13 })
+    h(IconAgentPresetOutlineRegular, { size: 13 })
   );
 }
 
@@ -403,26 +517,27 @@ function SidebarSessionHoverInfo(props: { sessionId?: string }) {
   );
 }
 
-type ModalKind =
+type StatusFilter = "all" | "running" | "idle";
+type DetailTab = "overview" | "config" | "activity";
+type ActiveModal =
   | null
-  | { type: "create"; preset?: Partial<CreateAgentInput> }
-  | { type: "edit"; agent: AgentView }
   | { type: "run"; agent: AgentView }
   | { type: "schedule"; agent: AgentView }
   | { type: "sync"; agent: AgentView }
-  | { type: "logs"; agent: AgentView }
   | { type: "delete"; agent: AgentView }
   | { type: "team" };
 
-function AgentFormModal(props: {
+function AgentConfigForm(props: {
   mode: "create" | "edit";
   initial?: Partial<CreateAgentInput> | AgentView;
   providers: string[];
   busy: boolean;
-  onClose: () => void;
+  onCancel: () => void;
   onSubmit: (payload: CreateAgentInput & { id?: string }) => Promise<void>;
 }) {
   const init = props.initial as Partial<AgentView> | undefined;
+  const resetKey = props.mode === "edit" ? `${init?.id ?? ""}:${init?.updatedAt ?? ""}` : JSON.stringify(init ?? {});
+
   const [name, setName] = React.useState(init?.name ?? "");
   const [id, setId] = React.useState(init?.id ?? "");
   const [description, setDescription] = React.useState(init?.description ?? "");
@@ -438,6 +553,23 @@ function AgentFormModal(props: {
   const [startNow, setStartNow] = React.useState(props.mode === "create");
   const [error, setError] = React.useState<string | null>(null);
 
+  React.useEffect(() => {
+    setName(init?.name ?? "");
+    setId(init?.id ?? "");
+    setDescription(init?.description ?? "");
+    setInstructions(init?.instructions ?? "");
+    setNetworkPreset(init?.networkPreset ?? "dev");
+    setNetworkAccess(init?.networkAccess ?? "full");
+    setDomainsText((init?.customDomains ?? []).join("\n"));
+    setAutoApprove(init?.autoApprove !== false);
+    setHostSyncPath(init?.hostSyncPath ?? "");
+    setSelectedProviders(init?.providers ?? []);
+    setCpu(init?.cpu ?? 2);
+    setMemoryMb(init?.memoryMb ?? 4096);
+    setStartNow(props.mode === "create");
+    setError(null);
+  }, [resetKey, props.mode]);
+
   const toggleProvider = (provider: string) => {
     setSelectedProviders((prev) =>
       prev.includes(provider) ? prev.filter((p) => p !== provider) : [...prev, provider]
@@ -446,6 +578,10 @@ function AgentFormModal(props: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!name.trim()) {
+      setError("Name is required.");
+      return;
+    }
     setError(null);
     const customDomains = domainsText
       .split(/[\n,]+/)
@@ -473,366 +609,279 @@ function AgentFormModal(props: {
   };
 
   return h(
-    "div",
-    { className: "dsh-ag-backdrop", onClick: (e: React.MouseEvent) => { if (e.target === e.currentTarget && !props.busy) props.onClose(); } },
+    "form",
+    {
+      onSubmit: handleSubmit,
+      style: { display: "flex", flexDirection: "column", flex: 1, minHeight: 0 },
+    },
     h(
-      "form",
-      { className: "dsh-ag-modal", onSubmit: handleSubmit },
+      "div",
+      { className: "dsh-ag-detail-scroll" },
       h(
         "div",
-        { className: "dsh-ag-modal-head" },
-        h("h3", { className: "dsh-ag-modal-title" }, props.mode === "create" ? "New Agent" : `Edit ${init?.name ?? "Agent"}`),
-        h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: props.onClose, disabled: props.busy }, "Close")
-      ),
-      error ? h("div", { className: "dsh-ag-banner dsh-ag-banner-err" }, error) : null,
-      h(
-        "div",
-        { className: "dsh-ag-row" },
+        { className: "dsh-ag-editor" },
         h(
           "div",
-          { className: "dsh-ag-field" },
-          h("label", { className: "dsh-ag-label" }, "Name"),
-          h("input", {
-            className: "dsh-ag-input",
-            required: true,
-            maxLength: 64,
-            placeholder: "e.g. Research Coder",
-            value: name,
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value),
-          })
-        ),
-        h(
-          "div",
-          { className: "dsh-ag-field" },
-          h("label", { className: "dsh-ag-label" }, props.mode === "create" ? "ID Slug (optional)" : "ID Slug"),
-          h("input", {
-            className: "dsh-ag-input",
-            disabled: props.mode === "edit",
-            placeholder: "auto from name",
-            value: id,
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) => setId(e.target.value),
-          })
-        )
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Description"),
-        h("input", {
-          className: "dsh-ag-input",
-          maxLength: 280,
-          placeholder: "Short summary of what this agent specializes in (visible to teams and scheduled tasks)",
-          value: description,
-          onChange: (e: React.ChangeEvent<HTMLInputElement>) => setDescription(e.target.value),
-        })
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "System Instructions"),
-        h("textarea", {
-          className: "dsh-ag-textarea",
-          placeholder: "Optional persona, coding standards, research methodology, or reporting format…",
-          value: instructions,
-          onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setInstructions(e.target.value),
-        })
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-row" },
-        h(
-          "div",
-          { className: "dsh-ag-field" },
-          h("label", { className: "dsh-ag-label" }, "Network Access"),
+          { className: "dsh-ag-field-row" },
           h(
-            "select",
-            {
-              className: "dsh-ag-select",
-              value: networkPreset,
-              onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setNetworkPreset(e.target.value as NetworkPreset),
-            },
-            h("option", { value: "offline" }, "Offline (no outbound network)"),
-            h("option", { value: "dev" }, "Dev Packages (GitHub, npm, PyPI, Go)"),
-            h("option", { value: "research" }, "Dev + Research (Docs, arXiv, Wikipedia, HF)"),
-            h("option", { value: "custom" }, "Custom Domain Allowlist")
+            "div",
+            { className: "dsh-ag-field" },
+            h("label", null, "Name"),
+            h(Input, {
+              required: true,
+              maxLength: 64,
+              placeholder: "e.g. Research Coder",
+              value: name,
+              onChange: (e: React.ChangeEvent<HTMLInputElement>) => setName(e.target.value),
+            })
+          ),
+          h(
+            "div",
+            { className: "dsh-ag-field" },
+            h("label", null, props.mode === "create" ? "ID slug (optional)" : "ID slug"),
+            h(Input, {
+              disabled: props.mode === "edit",
+              placeholder: "auto from name",
+              value: id,
+              onChange: (e: React.ChangeEvent<HTMLInputElement>) => setId(e.target.value),
+            })
           )
         ),
-        networkPreset !== "offline"
-          ? h(
+
+        h(
+          "div",
+          { className: "dsh-ag-field" },
+          h("label", null, "Description"),
+          h(Input, {
+            maxLength: 280,
+            placeholder: "Short summary shown in the New Session picker and teams",
+            value: description,
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) => setDescription(e.target.value),
+          })
+        ),
+
+        h(
+          "div",
+          { className: "dsh-ag-field" },
+          h("label", null, "Instructions"),
+          h("textarea", {
+            className: "dsh-ag-instruction",
+            placeholder: "Optional persona, coding standards, research methodology, or reporting format…",
+            value: instructions,
+            onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setInstructions(e.target.value),
+          })
+        ),
+
+        h(
+          "div",
+          { className: "dsh-ag-field" },
+          h("label", null, "Environment & policy"),
+          h(
+            "div",
+            { className: "dsh-ag-rule-rows" },
+            h(
               "div",
-              { className: "dsh-ag-field" },
-              h("label", { className: "dsh-ag-label" }, "Allowed Traffic Mode"),
+              { className: "dsh-ag-rule-row" },
+              h("span", { className: "dsh-ag-rule-label" }, "Network access"),
               h(
                 "select",
                 {
                   className: "dsh-ag-select",
-                  value: networkAccess,
-                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setNetworkAccess(e.target.value as NetworkAccessMode),
+                  "aria-label": "Network access",
+                  value: networkPreset,
+                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setNetworkPreset(e.target.value as NetworkPreset),
                 },
-                h("option", { value: "full" }, "Full HTTPS to listed domains"),
-                h("option", { value: "read-only" }, "Read-only REST (GET/HEAD only)")
+                h("option", { value: "offline" }, "Offline"),
+                h("option", { value: "dev" }, "Dev packages"),
+                h("option", { value: "research" }, "Dev + Research"),
+                h("option", { value: "custom" }, "Custom allowlist")
               )
-            )
-          : h(
-              "div",
-              { className: "dsh-ag-field" },
-              h("label", { className: "dsh-ag-label" }, "Isolation"),
-              h("div", { className: "dsh-ag-hint", style: { paddingTop: 6 } }, "All outbound network connections from the agent's workspace are blocked.")
-            )
-      ),
-      networkPreset !== "offline"
-        ? h(
-            "div",
-            { className: "dsh-ag-field" },
-            h("label", { className: "dsh-ag-label" }, networkPreset === "custom" ? "Allowed Domains (required)" : "Extra Allowed Domains (optional)"),
-            h("textarea", {
-              className: "dsh-ag-textarea",
-              style: { minHeight: 58 },
-              placeholder: "One per line or comma-separated, e.g. github.com, *.example.com",
-              value: domainsText,
-              onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setDomainsText(e.target.value),
-            }),
-            h("span", { className: "dsh-ag-hint" }, "Subdomain wildcards like *.example.com are supported; bare * is disallowed for safety.")
-          )
-        : null,
-      h(
-        "label",
-        { className: "dsh-ag-check" },
-        h("input", {
-          type: "checkbox",
-          checked: autoApprove,
-          onChange: (e: React.ChangeEvent<HTMLInputElement>) => setAutoApprove(e.target.checked),
-        }),
-        h(
-          "span",
-          null,
-          h("strong", null, "Auto-approve tool actions inside workspace"),
-          h("div", { className: "dsh-ag-hint" }, "Recommended for unattended tasks. File edits and shell commands stay confined to this agent's isolated workspace.")
-        )
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-row" },
-        h(
-          "div",
-          { className: "dsh-ag-field" },
-          h("label", { className: "dsh-ag-label" }, "CPU Cores"),
-          h(
-            "select",
-            {
-              className: "dsh-ag-select",
-              value: String(cpu),
-              onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setCpu(Number(e.target.value)),
-            },
-            h("option", { value: "1" }, "1 vCPU"),
-            h("option", { value: "2" }, "2 vCPU"),
-            h("option", { value: "4" }, "4 vCPU"),
-            h("option", { value: "6" }, "6 vCPU")
-          )
-        ),
-        h(
-          "div",
-          { className: "dsh-ag-field" },
-          h("label", { className: "dsh-ag-label" }, "Memory Limit"),
-          h(
-            "select",
-            {
-              className: "dsh-ag-select",
-              value: String(memoryMb),
-              onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setMemoryMb(Number(e.target.value)),
-            },
-            h("option", { value: "2048" }, "2 GB"),
-            h("option", { value: "4096" }, "4 GB"),
-            h("option", { value: "8192" }, "8 GB")
-          )
-        )
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Default Host Sync Folder (optional)"),
-        h("input", {
-          className: "dsh-ag-input",
-          placeholder: "/home/bdubs/workspace/my-project",
-          value: hostSyncPath,
-          onChange: (e: React.ChangeEvent<HTMLInputElement>) => setHostSyncPath(e.target.value),
-        })
-      ),
-      props.providers.length > 0
-        ? h(
-            "div",
-            { className: "dsh-ag-field" },
-            h("label", { className: "dsh-ag-label" }, "Credential Providers (optional)"),
+            ),
+            networkPreset !== "offline"
+              ? h(
+                  "div",
+                  { className: "dsh-ag-rule-row" },
+                  h("span", { className: "dsh-ag-rule-label" }, "Traffic mode"),
+                  h(
+                    "select",
+                    {
+                      className: "dsh-ag-select",
+                      "aria-label": "Traffic mode",
+                      value: networkAccess,
+                      onChange: (e: React.ChangeEvent<HTMLSelectElement>) =>
+                        setNetworkAccess(e.target.value as NetworkAccessMode),
+                    },
+                    h("option", { value: "full" }, "Full HTTPS"),
+                    h("option", { value: "read-only" }, "Read-only (GET/HEAD)")
+                  )
+                )
+              : null,
             h(
               "div",
-              { className: "dsh-ag-pills" },
-              props.providers.map((p) =>
-                h(
-                  "label",
-                  { key: p, className: "dsh-ag-check", style: { marginRight: 10 } },
-                  h("input", {
-                    type: "checkbox",
-                    checked: selectedProviders.includes(p),
-                    onChange: () => toggleProvider(p),
-                  }),
-                  h("span", null, p)
+              { className: "dsh-ag-rule-row" },
+              h("span", { className: "dsh-ag-rule-label" }, "Auto-approve workspace tools"),
+              h(Switch, {
+                checked: autoApprove,
+                onChange: setAutoApprove,
+                label: "Auto-approve tool actions inside workspace",
+              })
+            ),
+            h(
+              "div",
+              { className: "dsh-ag-rule-row" },
+              h("span", { className: "dsh-ag-rule-label" }, "CPU"),
+              h(
+                "select",
+                {
+                  className: "dsh-ag-select",
+                  "aria-label": "CPU cores",
+                  value: String(cpu),
+                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setCpu(Number(e.target.value)),
+                },
+                h("option", { value: "1" }, "1 vCPU"),
+                h("option", { value: "2" }, "2 vCPU"),
+                h("option", { value: "4" }, "4 vCPU"),
+                h("option", { value: "6" }, "6 vCPU")
+              )
+            ),
+            h(
+              "div",
+              { className: "dsh-ag-rule-row" },
+              h("span", { className: "dsh-ag-rule-label" }, "Memory"),
+              h(
+                "select",
+                {
+                  className: "dsh-ag-select",
+                  "aria-label": "Memory limit",
+                  value: String(memoryMb),
+                  onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setMemoryMb(Number(e.target.value)),
+                },
+                h("option", { value: "2048" }, "2 GB"),
+                h("option", { value: "4096" }, "4 GB"),
+                h("option", { value: "8192" }, "8 GB")
+              )
+            ),
+            props.mode === "create"
+              ? h(
+                  "div",
+                  { className: "dsh-ag-rule-row" },
+                  h("span", { className: "dsh-ag-rule-label" }, "Prepare sandbox immediately"),
+                  h(Switch, {
+                    checked: startNow,
+                    onChange: setStartNow,
+                    label: "Prepare sandbox immediately",
+                  })
+                )
+              : null
+          )
+        ),
+
+        networkPreset !== "offline"
+          ? h(
+              "div",
+              { className: "dsh-ag-field" },
+              h("label", null, networkPreset === "custom" ? "Allowed domains" : "Extra allowed domains (optional)"),
+              h("textarea", {
+                className: "dsh-ag-instruction",
+                style: { minHeight: 68 },
+                placeholder: "One per line or comma-separated, e.g. github.com, *.example.com",
+                value: domainsText,
+                onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setDomainsText(e.target.value),
+              }),
+              h("span", { className: "dsh-ag-field-hint" }, "Subdomain wildcards like *.example.com are supported; bare * is disallowed.")
+            )
+          : null,
+
+        h(
+          "div",
+          { className: "dsh-ag-field" },
+          h("label", null, "Default host sync folder (optional)"),
+          h(Input, {
+            placeholder: "/home/bdubs/workspace/my-project",
+            value: hostSyncPath,
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) => setHostSyncPath(e.target.value),
+          })
+        ),
+
+        props.providers.length > 0
+          ? h(
+              "div",
+              { className: "dsh-ag-field" },
+              h("label", null, "Credential providers"),
+              h(
+                "div",
+                { className: "dsh-ag-roster-box" },
+                props.providers.map((p) =>
+                  h(
+                    "label",
+                    { key: p, className: "dsh-ag-check-row" },
+                    h("input", {
+                      type: "checkbox",
+                      checked: selectedProviders.includes(p),
+                      onChange: () => toggleProvider(p),
+                    }),
+                    h("span", null, p)
+                  )
                 )
               )
             )
-          )
-        : null,
-      props.mode === "create"
-        ? h(
-            "label",
-            { className: "dsh-ag-check" },
-            h("input", {
-              type: "checkbox",
-              checked: startNow,
-              onChange: (e: React.ChangeEvent<HTMLInputElement>) => setStartNow(e.target.checked),
-            }),
-            h("span", null, "Prepare workspace immediately (otherwise starts automatically on first use)")
-          )
-        : null,
+          : null
+      )
+    ),
+    h(
+      "div",
+      { className: "dsh-ag-save-footer" },
+      error ? h("span", { className: "dsh-ag-save-err" }, error) : null,
+      h(Button, { variant: "outline", size: "sm", disabled: props.busy, onClick: props.onCancel }, "Cancel"),
       h(
-        "div",
-        { className: "dsh-ag-modal-foot" },
-        h("button", { type: "button", className: "dsh-ag-btn", onClick: props.onClose, disabled: props.busy }, "Cancel"),
-        h(
-          "button",
-          { type: "submit", className: "dsh-ag-btn dsh-ag-btn-primary", disabled: props.busy },
-          props.busy ? "Saving…" : props.mode === "create" ? "Create Agent" : "Save Changes"
-        )
+        Button,
+        { type: "submit", variant: "primary", size: "sm", disabled: props.busy },
+        props.busy ? "Saving…" : props.mode === "create" ? "Create agent" : "Save changes"
       )
     )
   );
 }
 
-function TeamChatModal(props: {
-  agents: AgentView[];
-  busy: boolean;
-  onClose: () => void;
-  onStart: (payload: CreateTeamChatInput) => Promise<void>;
-}) {
-  const [title, setTitle] = React.useState("Agent Team");
-  const [leadAgentId, setLeadAgentId] = React.useState<string>("");
-  const [selectedMembers, setSelectedMembers] = React.useState<string[]>(() => props.agents.map((a) => a.id));
-  const [goal, setGoal] = React.useState("");
-  const [error, setError] = React.useState<string | null>(null);
+function AgentActivityTab(props: { agent: AgentView }) {
+  const [logs, setLogs] = React.useState("Loading activity logs…");
+  const [loading, setLoading] = React.useState(true);
 
-  const toggleMember = (id: string) => {
-    setSelectedMembers((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
+  const load = React.useCallback(async () => {
+    setLoading(true);
     try {
-      await props.onStart({
-        title: title.trim() || "Agent Team",
-        leadAgentId: leadAgentId || undefined,
-        memberAgentIds: selectedMembers,
-        goal: goal.trim() || undefined,
-      });
+      const data = await callApi<{ logs: string }>(`/logs?id=${encodeURIComponent(props.agent.id)}&tail=120`);
+      setLogs(data.logs || "(No sandbox activity logs yet.)");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setLogs(`Unable to load logs: ${err instanceof Error ? err.message : String(err)}`);
+    } finally {
+      setLoading(false);
     }
-  };
+  }, [props.agent.id]);
+
+  React.useEffect(() => {
+    void load();
+  }, [load]);
 
   return h(
     "div",
-    { className: "dsh-ag-backdrop", onClick: (e: React.MouseEvent) => { if (e.target === e.currentTarget && !props.busy) props.onClose(); } },
+    { className: "dsh-ag-detail-scroll" },
     h(
-      "form",
-      { className: "dsh-ag-modal", onSubmit: handleSubmit },
+      "div",
+      { className: "dsh-ag-log-toolbar" },
+      h("span", { className: "dsh-ag-section-title", style: { margin: 0 } }, `Sandbox logs · ${props.agent.sandboxName}`),
       h(
-        "div",
-        { className: "dsh-ag-modal-head" },
-        h("h3", { className: "dsh-ag-modal-title" }, "Start Agent Team Chat"),
-        h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: props.onClose, disabled: props.busy }, "Close")
-      ),
-      error ? h("div", { className: "dsh-ag-banner dsh-ag-banner-err" }, error) : null,
-      h(
-        "p",
-        { className: "dsh-ag-desc" },
-        "Opens a native DSH Agent Teams session (with Shared Tasks board and subagent collaboration) pre-briefed to coordinate your isolated specialist Agents in parallel."
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-row" },
-        h(
-          "div",
-          { className: "dsh-ag-field" },
-          h("label", { className: "dsh-ag-label" }, "Team Session Title"),
-          h("input", {
-            className: "dsh-ag-input",
-            value: title,
-            maxLength: 100,
-            onChange: (e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value),
-          })
-        ),
-        h(
-          "div",
-          { className: "dsh-ag-field" },
-          h("label", { className: "dsh-ag-label" }, "Team Lead Environment"),
-          h(
-            "select",
-            {
-              className: "dsh-ag-select",
-              value: leadAgentId,
-              onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setLeadAgentId(e.target.value),
-            },
-            h("option", { value: "" }, "Default Workspace (Host Lead)"),
-            props.agents.map((a) => h("option", { key: a.id, value: a.id }, `Sandbox: ${a.name} (${a.sandboxName})`))
-          )
-        )
-      ),
-      props.agents.length > 0
-        ? h(
-            "div",
-            { className: "dsh-ag-field" },
-            h("label", { className: "dsh-ag-label" }, "Specialist Sandbox Roster (callable in parallel)"),
-            h(
-              "div",
-              { className: "dsh-ag-roster" },
-              props.agents.map((a) =>
-                h(
-                  "label",
-                  { key: a.id, className: "dsh-ag-check" },
-                  h("input", {
-                    type: "checkbox",
-                    checked: selectedMembers.includes(a.id),
-                    onChange: () => toggleMember(a.id),
-                  }),
-                  h(
-                    "span",
-                    null,
-                    h("strong", null, a.name),
-                    h("span", { className: "dsh-ag-slug", style: { marginLeft: 6 } }, a.sandboxName),
-                    a.description ? h("div", { className: "dsh-ag-hint" }, a.description) : null
-                  )
-                )
-              )
-            )
-          )
-        : null,
-      h(
-        "div",
-        { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Initial Mission / Goal (optional)"),
-        h("textarea", {
-          className: "dsh-ag-textarea",
-          placeholder: "Leave blank to start interactively, or enter a mission to launch immediately…",
-          value: goal,
-          onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setGoal(e.target.value),
-        })
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-modal-foot" },
-        h("button", { type: "button", className: "dsh-ag-btn", onClick: props.onClose, disabled: props.busy }, "Cancel"),
-        h("button", { type: "submit", className: "dsh-ag-btn dsh-ag-btn-primary", disabled: props.busy }, props.busy ? "Launching…" : "Launch Team Chat")
+        Button,
+        {
+          variant: "outline",
+          size: "sm",
+          icon: h(IconRefreshOutlineRegular, { size: 13 }),
+          disabled: loading,
+          onClick: () => void load(),
+        },
+        loading ? "Refreshing…" : "Refresh"
       )
-    )
+    ),
+    h("pre", { className: "dsh-ag-logbox" }, logs)
   );
 }
 
@@ -847,10 +896,9 @@ function RunTaskModal(props: {
   const [doSync, setDoSync] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     if (!task.trim()) {
-      setError("Please describe the task to run.");
+      setError("Describe the task to run.");
       return;
     }
     setError(null);
@@ -862,59 +910,58 @@ function RunTaskModal(props: {
   };
 
   return h(
-    "div",
-    { className: "dsh-ag-backdrop", onClick: (e: React.MouseEvent) => { if (e.target === e.currentTarget && !props.busy) props.onClose(); } },
-    h(
-      "form",
-      { className: "dsh-ag-modal", onSubmit: handleSubmit },
-      h(
+    Modal,
+    {
+      open: true,
+      onClose: () => { if (!props.busy) props.onClose(); },
+      title: `Run task with ${props.agent.name}`,
+      closeLabel: "Close",
+      description: `Starts a tracked session inside ${props.agent.sandboxName} (/workspace) and runs immediately.`,
+      footer: h(
         "div",
-        { className: "dsh-ag-modal-head" },
-        h("h3", { className: "dsh-ag-modal-title" }, `Run Task — ${props.agent.name}`),
-        h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: props.onClose, disabled: props.busy }, "Close")
+        { className: "dsh-ag-modal-actions" },
+        h(Button, { variant: "outline", disabled: props.busy, onClick: props.onClose }, "Cancel"),
+        h(Button, { variant: "primary", disabled: props.busy, onClick: () => void submit() }, props.busy ? "Starting…" : "Run & open session")
       ),
-      error ? h("div", { className: "dsh-ag-banner dsh-ag-banner-err" }, error) : null,
+    },
+    h(
+      "div",
+      { className: "dsh-ag-modal-form" },
+      error ? h("div", { className: "dsh-ag-notice dsh-ag-notice-err", style: { margin: 0 } }, error) : null,
       h(
         "div",
         { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Task Instructions"),
+        h("label", null, "Instructions"),
         h("textarea", {
-          className: "dsh-ag-textarea",
-          style: { minHeight: 110 },
-          required: true,
+          className: "dsh-ag-instruction",
+          style: { minHeight: 112 },
           placeholder: "Describe what this agent should research, build, or verify in /workspace…",
           value: task,
           onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setTask(e.target.value),
         })
       ),
       h(
-        "label",
-        { className: "dsh-ag-check" },
-        h("input", {
-          type: "checkbox",
-          checked: doSync,
-          onChange: (e: React.ChangeEvent<HTMLInputElement>) => setDoSync(e.target.checked),
-        }),
-        h("span", null, "Upload host folder into /workspace before starting")
+        "div",
+        { className: "dsh-ag-rule-rows" },
+        h(
+          "div",
+          { className: "dsh-ag-rule-row" },
+          h("span", { className: "dsh-ag-rule-label" }, "Upload host folder before starting"),
+          h(Switch, { checked: doSync, onChange: setDoSync, label: "Upload host folder before starting" })
+        )
       ),
       doSync
         ? h(
             "div",
             { className: "dsh-ag-field" },
-            h("input", {
-              className: "dsh-ag-input",
+            h("label", null, "Host folder path"),
+            h(Input, {
               placeholder: "/home/bdubs/workspace/project",
               value: syncFromHost,
               onChange: (e: React.ChangeEvent<HTMLInputElement>) => setSyncFromHost(e.target.value),
             })
           )
-        : null,
-      h(
-        "div",
-        { className: "dsh-ag-modal-foot" },
-        h("button", { type: "button", className: "dsh-ag-btn", onClick: props.onClose, disabled: props.busy }, "Cancel"),
-        h("button", { type: "submit", className: "dsh-ag-btn dsh-ag-btn-primary", disabled: props.busy }, props.busy ? "Starting…" : "Run & Open Session")
-      )
+        : null
     )
   );
 }
@@ -938,7 +985,7 @@ function ScheduleModal(props: {
     }
   }, []);
 
-  const [title, setTitle] = React.useState(`${props.agent.name}: Routine Task`);
+  const [title, setTitle] = React.useState(`${props.agent.name}: Routine task`);
   const [prompt, setPrompt] = React.useState("");
   const [kind, setKind] = React.useState<"every" | "daily" | "weekly" | "cron">("daily");
   const [everyMinutes, setEveryMinutes] = React.useState("60");
@@ -952,9 +999,12 @@ function ScheduleModal(props: {
     setWeekdays((prev) => (prev.includes(d) ? prev.filter((x) => x !== d) : [...prev, d].sort((a, b) => a - b)));
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const submit = async () => {
     setError(null);
+    if (!title.trim() || !prompt.trim()) {
+      setError("Title and prompt are required.");
+      return;
+    }
     let timing: ScheduleTimingInput;
     if (kind === "every") {
       const mins = Number(everyMinutes);
@@ -978,12 +1028,7 @@ function ScheduleModal(props: {
     }
 
     try {
-      await props.onSubmit({
-        title: title.trim(),
-        prompt: prompt.trim(),
-        timing,
-        mode,
-      });
+      await props.onSubmit({ title: title.trim(), prompt: prompt.trim(), timing, mode });
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -1000,25 +1045,29 @@ function ScheduleModal(props: {
   ] as const;
 
   return h(
-    "div",
-    { className: "dsh-ag-backdrop", onClick: (e: React.MouseEvent) => { if (e.target === e.currentTarget && !props.busy) props.onClose(); } },
-    h(
-      "form",
-      { className: "dsh-ag-modal", onSubmit: handleSubmit },
-      h(
+    Modal,
+    {
+      open: true,
+      onClose: () => { if (!props.busy) props.onClose(); },
+      title: `Schedule automation — ${props.agent.name}`,
+      closeLabel: "Close",
+      description: "Created tasks also appear in Automation tasks where you can pause, edit, or inspect delivery history.",
+      footer: h(
         "div",
-        { className: "dsh-ag-modal-head" },
-        h("h3", { className: "dsh-ag-modal-title" }, `Schedule Automation — ${props.agent.name}`),
-        h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: props.onClose, disabled: props.busy }, "Close")
+        { className: "dsh-ag-modal-actions" },
+        h(Button, { variant: "outline", disabled: props.busy, onClick: props.onClose }, "Cancel"),
+        h(Button, { variant: "primary", disabled: props.busy, onClick: () => void submit() }, props.busy ? "Creating…" : "Create task")
       ),
-      error ? h("div", { className: "dsh-ag-banner dsh-ag-banner-err" }, error) : null,
+    },
+    h(
+      "div",
+      { className: "dsh-ag-modal-form" },
+      error ? h("div", { className: "dsh-ag-notice dsh-ag-notice-err", style: { margin: 0 } }, error) : null,
       h(
         "div",
         { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Task Title"),
-        h("input", {
-          className: "dsh-ag-input",
-          required: true,
+        h("label", null, "Task title"),
+        h(Input, {
           maxLength: 120,
           value: title,
           onChange: (e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value),
@@ -1027,26 +1076,25 @@ function ScheduleModal(props: {
       h(
         "div",
         { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Autonomous Prompt"),
+        h("label", null, "Prompt"),
         h("textarea", {
-          className: "dsh-ag-textarea",
-          required: true,
-          placeholder: "What should this agent check, build, summarize, or run on each trigger?",
+          className: "dsh-ag-instruction",
+          placeholder: "What should this agent check, build, summarize, or verify on each trigger?",
           value: prompt,
           onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setPrompt(e.target.value),
         })
       ),
       h(
         "div",
-        { className: "dsh-ag-row" },
+        { className: "dsh-ag-field-row" },
         h(
           "div",
           { className: "dsh-ag-field" },
-          h("label", { className: "dsh-ag-label" }, "Cadence"),
+          h("label", null, "Cadence"),
           h(
             "select",
             {
-              className: "dsh-ag-select",
+              className: "dsh-ag-select dsh-ag-select-full",
               value: kind,
               onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setKind(e.target.value as any),
             },
@@ -1060,9 +1108,8 @@ function ScheduleModal(props: {
           ? h(
               "div",
               { className: "dsh-ag-field" },
-              h("label", { className: "dsh-ag-label" }, "Interval (minutes)"),
-              h("input", {
-                className: "dsh-ag-input",
+              h("label", null, "Interval (minutes)"),
+              h(Input, {
                 type: "number",
                 min: 1,
                 value: everyMinutes,
@@ -1073,9 +1120,8 @@ function ScheduleModal(props: {
             ? h(
                 "div",
                 { className: "dsh-ag-field" },
-                h("label", { className: "dsh-ag-label" }, `Cron (${localTz})`),
-                h("input", {
-                  className: "dsh-ag-input",
+                h("label", null, `Cron (${localTz})`),
+                h(Input, {
                   placeholder: "0 9 * * 1-5",
                   value: cronExpr,
                   onChange: (e: React.ChangeEvent<HTMLInputElement>) => setCronExpr(e.target.value),
@@ -1084,9 +1130,8 @@ function ScheduleModal(props: {
             : h(
                 "div",
                 { className: "dsh-ag-field" },
-                h("label", { className: "dsh-ag-label" }, `Time (${localTz})`),
-                h("input", {
-                  className: "dsh-ag-input",
+                h("label", null, `Time (${localTz})`),
+                h(Input, {
                   type: "time",
                   value: dailyTime,
                   onChange: (e: React.ChangeEvent<HTMLInputElement>) => setDailyTime(e.target.value),
@@ -1097,17 +1142,17 @@ function ScheduleModal(props: {
         ? h(
             "div",
             { className: "dsh-ag-field" },
-            h("label", { className: "dsh-ag-label" }, "Weekdays"),
+            h("label", null, "Weekdays"),
             h(
               "div",
-              { className: "dsh-ag-pills" },
+              { className: "dsh-ag-day-pills" },
               dayNames.map(([num, label]) =>
                 h(
-                  "button",
+                  Button,
                   {
                     key: num,
-                    type: "button",
-                    className: `dsh-ag-btn dsh-ag-btn-sm ${weekdays.includes(num) ? "dsh-ag-btn-primary" : ""}`,
+                    size: "sm",
+                    variant: weekdays.includes(num) ? "primary" : "outline",
                     onClick: () => toggleDay(num),
                   },
                   label
@@ -1119,24 +1164,17 @@ function ScheduleModal(props: {
       h(
         "div",
         { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Session Mode"),
+        h("label", null, "Session mode"),
         h(
           "select",
           {
-            className: "dsh-ag-select",
+            className: "dsh-ag-select dsh-ag-select-full",
             value: mode,
             onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setMode(e.target.value as any),
           },
-          h("option", { value: "persistent" }, "Direct Agent Session (wakes this agent directly, remembers prior runs)"),
-          h("option", { value: "fresh" }, "Fresh Session Each Run (delegates via invoke_sandbox_agent)")
-        ),
-        h("span", { className: "dsh-ag-hint" }, "Created tasks also appear in the native Automation tasks panel where you can run, pause, or inspect history.")
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-modal-foot" },
-        h("button", { type: "button", className: "dsh-ag-btn", onClick: props.onClose, disabled: props.busy }, "Cancel"),
-        h("button", { type: "submit", className: "dsh-ag-btn dsh-ag-btn-primary", disabled: props.busy }, props.busy ? "Creating…" : "Create Automation Task")
+          h("option", { value: "persistent" }, "Direct agent session (retains context between runs)"),
+          h("option", { value: "fresh" }, "Fresh session per run (delegates via invoke_sandbox_agent)")
+        )
       )
     )
   );
@@ -1163,24 +1201,47 @@ function SyncModal(props: {
   };
 
   return h(
-    "div",
-    { className: "dsh-ag-backdrop", onClick: (e: React.MouseEvent) => { if (e.target === e.currentTarget && !props.busy) props.onClose(); } },
+    Modal,
+    {
+      open: true,
+      onClose: () => { if (!props.busy) props.onClose(); },
+      title: `Sync files — ${props.agent.name}`,
+      closeLabel: "Close",
+      description: `Copy files between the host and ${props.agent.sandboxName}.`,
+      footer: h(
+        "div",
+        { className: "dsh-ag-modal-actions" },
+        h(
+          Button,
+          {
+            variant: "outline",
+            icon: h(IconDownloadOutlineRegular, { size: 14 }),
+            disabled: props.busy,
+            onClick: () => void run("download"),
+          },
+          props.busy ? "Working…" : "Download to host"
+        ),
+        h(
+          Button,
+          {
+            variant: "primary",
+            icon: h(IconUploadOutlineRegular, { size: 14 }),
+            disabled: props.busy,
+            onClick: () => void run("upload"),
+          },
+          props.busy ? "Working…" : "Upload to sandbox"
+        )
+      ),
+    },
     h(
       "div",
-      { className: "dsh-ag-modal" },
-      h(
-        "div",
-        { className: "dsh-ag-modal-head" },
-        h("h3", { className: "dsh-ag-modal-title" }, `Sync Files — ${props.agent.name}`),
-        h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: props.onClose, disabled: props.busy }, "Close")
-      ),
-      error ? h("div", { className: "dsh-ag-banner dsh-ag-banner-err" }, error) : null,
+      { className: "dsh-ag-modal-form" },
+      error ? h("div", { className: "dsh-ag-notice dsh-ag-notice-err", style: { margin: 0 } }, error) : null,
       h(
         "div",
         { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Host Folder Path"),
-        h("input", {
-          className: "dsh-ag-input",
+        h("label", null, "Host folder path"),
+        h(Input, {
           value: hostPath,
           onChange: (e: React.ChangeEvent<HTMLInputElement>) => setHostPath(e.target.value),
         })
@@ -1188,76 +1249,157 @@ function SyncModal(props: {
       h(
         "div",
         { className: "dsh-ag-field" },
-        h("label", { className: "dsh-ag-label" }, "Agent Workspace Path"),
-        h("input", {
-          className: "dsh-ag-input",
+        h("label", null, "Sandbox path"),
+        h(Input, {
           value: sandboxPath,
           onChange: (e: React.ChangeEvent<HTMLInputElement>) => setSandboxPath(e.target.value),
         })
-      ),
-      h(
-        "div",
-        { className: "dsh-ag-modal-foot" },
-        h("button", { type: "button", className: "dsh-ag-btn", disabled: props.busy, onClick: () => run("download") }, props.busy ? "Working…" : "Download Workspace → Host"),
-        h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-primary", disabled: props.busy, onClick: () => run("upload") }, props.busy ? "Working…" : "Upload Host → Workspace")
       )
     )
   );
 }
 
-function LogsModal(props: {
-  agent: AgentView;
+function TeamChatModal(props: {
+  agents: AgentView[];
+  busy: boolean;
   onClose: () => void;
+  onStart: (payload: CreateTeamChatInput) => Promise<void>;
 }) {
-  const [logs, setLogs] = React.useState("Loading activity logs…");
-  const [loading, setLoading] = React.useState(true);
+  const [title, setTitle] = React.useState("Agent Team");
+  const [leadAgentId, setLeadAgentId] = React.useState<string>("");
+  const [selectedMembers, setSelectedMembers] = React.useState<string[]>(() => props.agents.map((a) => a.id));
+  const [goal, setGoal] = React.useState("");
+  const [error, setError] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async () => {
-    setLoading(true);
+  const toggleMember = (id: string) => {
+    setSelectedMembers((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const submit = async () => {
+    setError(null);
     try {
-      const data = await callApi<{ logs: string }>(`/logs?id=${encodeURIComponent(props.agent.id)}&tail=100`);
-      setLogs(data.logs || "(No logs yet.)");
+      await props.onStart({
+        title: title.trim() || "Agent Team",
+        leadAgentId: leadAgentId || undefined,
+        memberAgentIds: selectedMembers,
+        goal: goal.trim() || undefined,
+      });
     } catch (err) {
-      setLogs(`Failed to load logs: ${err instanceof Error ? err.message : String(err)}`);
-    } finally {
-      setLoading(false);
+      setError(err instanceof Error ? err.message : String(err));
     }
-  }, [props.agent.id]);
-
-  React.useEffect(() => {
-    void load();
-  }, [load]);
+  };
 
   return h(
-    "div",
-    { className: "dsh-ag-backdrop", onClick: (e: React.MouseEvent) => { if (e.target === e.currentTarget) props.onClose(); } },
+    Modal,
+    {
+      open: true,
+      onClose: () => { if (!props.busy) props.onClose(); },
+      title: "Start team chat",
+      closeLabel: "Close",
+      description:
+        "Opens a native DSH Agent Teams session (Shared Tasks + subagents) briefed to coordinate your isolated specialist agents in parallel.",
+      footer: h(
+        "div",
+        { className: "dsh-ag-modal-actions" },
+        h(Button, { variant: "outline", disabled: props.busy, onClick: props.onClose }, "Cancel"),
+        h(Button, { variant: "primary", disabled: props.busy, onClick: () => void submit() }, props.busy ? "Launching…" : "Launch team chat")
+      ),
+    },
     h(
       "div",
-      { className: "dsh-ag-modal", style: { maxWidth: 720 } },
+      { className: "dsh-ag-modal-form" },
+      error ? h("div", { className: "dsh-ag-notice dsh-ag-notice-err", style: { margin: 0 } }, error) : null,
       h(
         "div",
-        { className: "dsh-ag-modal-head" },
-        h("h3", { className: "dsh-ag-modal-title" }, `Activity Log — ${props.agent.name}`),
+        { className: "dsh-ag-field-row" },
         h(
           "div",
-          { style: { display: "flex", gap: 8 } },
-          h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: load, disabled: loading }, "Refresh"),
-          h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: props.onClose }, "Close")
+          { className: "dsh-ag-field" },
+          h("label", null, "Session title"),
+          h(Input, {
+            value: title,
+            maxLength: 100,
+            onChange: (e: React.ChangeEvent<HTMLInputElement>) => setTitle(e.target.value),
+          })
+        ),
+        h(
+          "div",
+          { className: "dsh-ag-field" },
+          h("label", null, "Team lead"),
+          h(
+            "select",
+            {
+              className: "dsh-ag-select dsh-ag-select-full",
+              value: leadAgentId,
+              onChange: (e: React.ChangeEvent<HTMLSelectElement>) => setLeadAgentId(e.target.value),
+            },
+            h("option", { value: "" }, "Default workspace (host lead)"),
+            props.agents.map((a) => h("option", { key: a.id, value: a.id }, `${a.name} (${a.sandboxName})`))
+          )
         )
       ),
-      h("pre", { className: "dsh-ag-logbox" }, logs)
+      props.agents.length > 0
+        ? h(
+            "div",
+            { className: "dsh-ag-field" },
+            h("label", null, "Specialist roster (callable in parallel)"),
+            h(
+              "div",
+              { className: "dsh-ag-roster-box" },
+              props.agents.map((a) =>
+                h(
+                  "label",
+                  { key: a.id, className: "dsh-ag-check-row" },
+                  h("input", {
+                    type: "checkbox",
+                    checked: selectedMembers.includes(a.id),
+                    onChange: () => toggleMember(a.id),
+                  }),
+                  h(
+                    "span",
+                    null,
+                    h("span", { style: { fontWeight: 500 } }, a.name),
+                    h("span", { className: "dsh-ag-field-hint dsh-ag-mono", style: { marginLeft: 8 } }, a.sandboxName),
+                    a.description ? h("div", { className: "dsh-ag-field-hint" }, a.description) : null
+                  )
+                )
+              )
+            )
+          )
+        : null,
+      h(
+        "div",
+        { className: "dsh-ag-field" },
+        h("label", null, "Initial mission (optional)"),
+        h("textarea", {
+          className: "dsh-ag-instruction",
+          placeholder: "Leave blank to start interactively, or enter a mission to launch immediately…",
+          value: goal,
+          onChange: (e: React.ChangeEvent<HTMLTextAreaElement>) => setGoal(e.target.value),
+        })
+      )
     )
   );
 }
 
-function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
+function AgentsPanel(props: {
+  openSession: (sessionId: string) => void;
+  startAgentDraft: (presetId: string) => boolean;
+}) {
   ensureStyles();
   const [snapshot, setSnapshot] = React.useState<AgentsStateSnapshot | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [busyId, setBusyId] = React.useState<string | null>(null);
-  const [modalBusy, setModalBusy] = React.useState(false);
-  const [modal, setModal] = React.useState<ModalKind>(null);
-  const [expandedMore, setExpandedMore] = React.useState<Record<string, boolean>>({});
+  const [filter, setFilter] = React.useState<StatusFilter>("all");
+  const [search, setSearch] = React.useState("");
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const [detailTab, setDetailTab] = React.useState<DetailTab>("overview");
+  const [createDraft, setCreateDraft] = React.useState<Partial<CreateAgentInput> | null>(null);
+  const [createMenuOpen, setCreateMenuOpen] = React.useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = React.useState(false);
+  const [detailMenuOpen, setDetailMenuOpen] = React.useState(false);
+  const [modal, setModal] = React.useState<ActiveModal>(null);
+  const [actionBusy, setActionBusy] = React.useState(false);
+  const [chatBusyId, setChatBusyId] = React.useState<string | null>(null);
   const [notice, setNotice] = React.useState<{ kind: "ok" | "err"; text: string } | null>(null);
 
   const applySnapshot = (data: AgentsStateSnapshot | undefined) => {
@@ -1282,13 +1424,55 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
     void refresh();
   }, [refresh]);
 
-  const showNotice = (kind: "ok" | "err", text: string) => {
-    setNotice({ kind, text });
+  const agents = snapshot?.agents ?? [];
+  const selectedAgent = React.useMemo(
+    () => (selectedId ? agents.find((a) => a.id === selectedId) : undefined),
+    [agents, selectedId]
+  );
+
+  React.useEffect(() => {
+    if (selectedId && snapshot && !agents.some((a) => a.id === selectedId)) {
+      setSelectedId(null);
+    }
+  }, [agents, selectedId, snapshot]);
+
+  const filteredAgents = React.useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return agents.filter((a) => {
+      const isRunning = a.status === "ready" || a.status === "creating";
+      if (filter === "running" && !isRunning) return false;
+      if (filter === "idle" && isRunning) return false;
+      if (!q) return true;
+      return (
+        a.name.toLowerCase().includes(q) ||
+        a.id.toLowerCase().includes(q) ||
+        a.sandboxName.toLowerCase().includes(q) ||
+        a.description.toLowerCase().includes(q)
+      );
+    });
+  }, [agents, filter, search]);
+
+  const detailOpen = createDraft !== null || selectedAgent !== undefined;
+
+  const closeDetail = () => {
+    setCreateDraft(null);
+    setSelectedId(null);
+    setDetailMenuOpen(false);
   };
 
-  const handleChat = async (agent: AgentView) => {
-    setBusyId(agent.id);
+  const openCreate = (preset?: Partial<CreateAgentInput>) => {
+    setCreateMenuOpen(false);
+    setSelectedId(null);
+    setCreateDraft(preset ?? {});
+  };
+
+  const handleStartChat = async (agent: AgentView) => {
     setNotice(null);
+    // Prefer DSH's native draft creation with the Agent Preset preselected (no stray blank sessions!).
+    if (props.startAgentDraft(agent.presetId)) {
+      return;
+    }
+    setChatBusyId(agent.id);
     try {
       const data = await callApi<{ sessionId: string; state?: AgentsStateSnapshot }>("/chat", {
         method: "POST",
@@ -1298,14 +1482,49 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
       if (data.state) applySnapshot(data.state);
       props.openSession(data.sessionId);
     } catch (err) {
-      showNotice("err", `Could not open chat with ${agent.name}: ${err instanceof Error ? err.message : String(err)}`);
+      setNotice({ kind: "err", text: `Could not open chat: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
-      setBusyId(null);
+      setChatBusyId(null);
+    }
+  };
+
+  const handleCreate = async (payload: CreateAgentInput & { id?: string }) => {
+    setActionBusy(true);
+    try {
+      const res = await callApi<{ agent: AgentDefinition; state: AgentsStateSnapshot }>("/create", {
+        method: "POST",
+        headers: MUTATION_HEADERS,
+        body: JSON.stringify(payload),
+      });
+      applySnapshot(res.state);
+      setCreateDraft(null);
+      setSelectedId(res.agent.id);
+      setDetailTab("overview");
+      setNotice({ kind: "ok", text: `Created ${res.agent.name}. It is now available in the New Session mode picker.` });
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleUpdate = async (payload: CreateAgentInput & { id?: string }) => {
+    setActionBusy(true);
+    try {
+      const res = await callApi<{ agent: AgentDefinition; state: AgentsStateSnapshot }>("/update", {
+        method: "POST",
+        headers: MUTATION_HEADERS,
+        body: JSON.stringify(payload),
+      });
+      applySnapshot(res.state);
+      setDetailTab("overview");
+      setNotice({ kind: "ok", text: `Saved changes to ${res.agent.name}.` });
+    } finally {
+      setActionBusy(false);
     }
   };
 
   const handleLifecycle = async (agent: AgentView, action: AgentLifecycleAction) => {
-    setBusyId(agent.id);
+    setDetailMenuOpen(false);
+    setActionBusy(true);
     setNotice(null);
     try {
       const res = await callApi<{ state: AgentsStateSnapshot }>("/lifecycle", {
@@ -1318,35 +1537,18 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
         wake: "woke up",
         sleep: "put to sleep",
         stop: "stopped",
-        reset: "reset to a clean workspace",
+        reset: "reset to a clean /workspace",
       };
-      showNotice("ok", `${agent.name} ${verbs[action]}.`);
+      setNotice({ kind: "ok", text: `${agent.name} ${verbs[action]}.` });
     } catch (err) {
-      showNotice("err", err instanceof Error ? err.message : String(err));
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : String(err) });
     } finally {
-      setBusyId(null);
-    }
-  };
-
-  const handleCreateOrEdit = async (payload: CreateAgentInput & { id?: string }) => {
-    setModalBusy(true);
-    try {
-      const endpoint = modal?.type === "edit" ? "/update" : "/create";
-      const res = await callApi<{ agent: AgentDefinition; state: AgentsStateSnapshot }>(endpoint, {
-        method: "POST",
-        headers: MUTATION_HEADERS,
-        body: JSON.stringify(payload),
-      });
-      applySnapshot(res.state);
-      setModal(null);
-      showNotice("ok", modal?.type === "edit" ? `Updated ${res.agent.name}.` : `Created agent ${res.agent.name}.`);
-    } finally {
-      setModalBusy(false);
+      setActionBusy(false);
     }
   };
 
   const handleDelete = async (agent: AgentView) => {
-    setModalBusy(true);
+    setActionBusy(true);
     try {
       const res = await callApi<{ state: AgentsStateSnapshot }>("/delete", {
         method: "POST",
@@ -1355,364 +1557,712 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
       });
       applySnapshot(res.state);
       setModal(null);
-      showNotice("ok", `Deleted agent ${agent.name}.`);
+      if (selectedId === agent.id) setSelectedId(null);
+      setNotice({ kind: "ok", text: `Deleted ${agent.name}.` });
     } catch (err) {
-      showNotice("err", err instanceof Error ? err.message : String(err));
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : String(err) });
     } finally {
-      setModalBusy(false);
+      setActionBusy(false);
     }
   };
 
-  const agents = snapshot?.agents ?? [];
+  const showStarters = !loading && agents.length === 0 && search.trim() === "";
 
   return h(
-    "div",
-    { className: "dsh-ag-root" },
+    "section",
+    {
+      className: `dsh-ag-page${detailOpen ? " dsh-ag-has-details" : ""}`,
+      "aria-label": "Agents",
+      onKeyDown: (e: React.KeyboardEvent) => {
+        if (e.key === "Escape" && !e.defaultPrevented && modal === null && detailOpen) {
+          e.preventDefault();
+          e.stopPropagation();
+          closeDetail();
+        }
+      },
+    },
+
+    // Master list pane (exact Automation tasks proportions and rhythm)
     h(
       "div",
-      { className: "dsh-ag-wrap" },
+      { className: "dsh-ag-list-pane" },
       h(
         "div",
-        { className: "dsh-ag-head" },
+        { className: "dsh-ag-scroll" },
         h(
           "div",
-          { className: "dsh-ag-title-box" },
-          h("h2", { className: "dsh-ag-title" }, "Agents"),
+          { className: "dsh-ag-content" },
           h(
-            "p",
-            { className: "dsh-ag-sub" },
-            "Persistent specialist agents with isolated workspaces, native workspace grouping, Agent Teams, and autonomous scheduling."
-          )
-        ),
-        h(
-          "div",
-          { className: "dsh-ag-head-actions" },
-          h("button", { type: "button", className: "dsh-ag-btn", onClick: () => void refresh(), disabled: loading }, loading ? "Refreshing…" : "Refresh"),
-          agents.length > 0
-            ? h("button", { type: "button", className: "dsh-ag-btn", onClick: () => setModal({ type: "team" }) }, "Start Team Chat")
-            : null,
-          h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-primary", onClick: () => setModal({ type: "create" }) }, "+ New Agent")
-        )
-      ),
-
-      snapshot && !snapshot.openshellHealthy
-        ? h(
             "div",
-            { className: "dsh-ag-banner dsh-ag-banner-warn" },
-            `Workspace isolation runtime needs attention: ${snapshot.openshellError || "service unreachable"}`
-          )
-        : null,
-
-      notice
-        ? h(
-            "div",
-            { className: `dsh-ag-banner ${notice.kind === "ok" ? "dsh-ag-banner-ok" : "dsh-ag-banner-err"}` },
-            h("span", null, notice.text),
-            h("button", { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: () => setNotice(null) }, "Dismiss")
-          )
-        : null,
-
-      loading && !snapshot
-        ? h("div", { className: "dsh-ag-empty" }, h("p", { className: "dsh-ag-empty-desc" }, "Loading agents…"))
-        : agents.length === 0
-          ? h(
+            { className: "dsh-ag-heading" },
+            h("h1", null, "Agents"),
+            h(
               "div",
-              { className: "dsh-ag-empty" },
-              h("h3", { className: "dsh-ag-empty-title" }, "No agents yet"),
+              { className: "dsh-ag-creation-actions" },
               h(
-                "p",
-                { className: "dsh-ag-empty-desc" },
-                "Create a dedicated agent with its own persistent Linux workspace (Node 24, Python 3 + uv, Go, git, gh, ripgrep). Each agent gets its own Workspace group in the sidebar and can be invoked by Agent Teams or Automation tasks."
-              ),
-              h(
-                "div",
-                { className: "dsh-ag-empty-btns" },
+                "span",
+                { className: "dsh-ag-create-group", role: "group", "aria-label": "Create agent" },
                 h(
-                  "button",
+                  Button,
                   {
-                    type: "button",
-                    className: "dsh-ag-btn dsh-ag-btn-primary",
-                    onClick: () =>
-                      setModal({
-                        type: "create",
-                        preset: {
-                          name: "Research Coder",
-                          description: "Full-stack coding and technical research agent with GitHub, package registries, and documentation access.",
-                          instructions:
-                            "Work methodically inside /workspace. Prefer reproducible scripts, verify builds and tests before reporting back, and keep deliverables neatly organized.",
-                          networkPreset: "research",
-                          networkAccess: "full",
-                          autoApprove: true,
-                        },
-                      }),
+                    variant: "primary",
+                    size: "sm",
+                    className: "dsh-ag-header-action dsh-ag-create-primary",
+                    icon: h(IconPlusOutlineRegular, { size: 13 }),
+                    onClick: () => openCreate(),
                   },
-                  "Starter: Research Coder"
+                  "New"
                 ),
                 h(
-                  "button",
+                  Menu,
                   {
-                    type: "button",
-                    className: "dsh-ag-btn",
-                    onClick: () =>
-                      setModal({
-                        type: "create",
-                        preset: {
-                          name: "Offline Analyst",
-                          description: "Air-gapped Python and Go data/code analysis agent with zero outbound network access.",
-                          instructions:
-                            "Analyze files uploaded to /workspace completely offline. Produce clear, verifiable reports and scripts without relying on external network calls.",
-                          networkPreset: "offline",
-                          autoApprove: true,
-                        },
-                      }),
+                    open: createMenuOpen,
+                    onClose: () => setCreateMenuOpen(false),
+                    align: "end",
+                    portal: true,
+                    autoFocus: true,
+                    listClassName: "dsh-ag-create-menu",
+                    anchor: h(
+                      Button,
+                      {
+                        variant: "primary",
+                        size: "sm",
+                        className: "dsh-ag-create-more",
+                        "aria-label": "More creation options",
+                        "aria-haspopup": "menu",
+                        "aria-expanded": createMenuOpen,
+                        onClick: () => setCreateMenuOpen((v) => !v),
+                      },
+                      h(IconChevronDownOutlineRegular, { size: 12 })
+                    ),
                   },
-                  "Starter: Offline Analyst"
-                ),
-                h(
-                  "button",
-                  { type: "button", className: "dsh-ag-btn", onClick: () => setModal({ type: "create" }) },
-                  "Create Custom Agent"
+                  h(
+                    MenuItemButton,
+                    {
+                      icon: h(IconPlusOutlineRegular, { size: 14 }),
+                      onSelect: () => openCreate(),
+                    },
+                    "New agent"
+                  ),
+                  h(
+                    MenuItemButton,
+                    {
+                      icon: h(IconUsersOutlineRegular, { size: 14 }),
+                      disabled: agents.length === 0,
+                      disabledReason: agents.length === 0 ? "Create at least one agent first" : undefined,
+                      onSelect: () => {
+                        setCreateMenuOpen(false);
+                        setModal({ type: "team" });
+                      },
+                    },
+                    "Start team chat"
+                  ),
+                  STARTER_TEMPLATES.map((tpl, idx) =>
+                    h(
+                      MenuItemButton,
+                      {
+                        key: tpl.key,
+                        separatorBefore: idx === 0,
+                        icon: h(IconSparkleRegular, { size: 14 }),
+                        onSelect: () => openCreate(tpl.draft),
+                      },
+                      `Starter: ${tpl.title}`
+                    )
+                  )
                 )
               )
             )
-          : h(
+          ),
+
+          // Filter tabs (All / Running / Idle)
+          h(
+            "div",
+            { className: "dsh-ag-filters" },
+            h(
               "div",
-              { className: "dsh-ag-grid" },
-              agents.map((agent) => {
-                const isBusy = busyId === agent.id;
-                const moreOpen = Boolean(expandedMore[agent.id]);
-                return h(
-                  "div",
-                  { key: agent.id, className: "dsh-ag-card" },
+              { className: "dsh-ag-filter-tabs", role: "group", "aria-label": "Filter agents by state" },
+              (
+                [
+                  ["all", "All"],
+                  ["running", "Running"],
+                  ["idle", "Idle"],
+                ] as const
+              ).map(([value, label]) =>
+                h(
+                  "button",
+                  {
+                    key: value,
+                    type: "button",
+                    className: `dsh-ag-filter-tab${filter === value ? " dsh-ag-filter-tab-active" : ""}`,
+                    "aria-pressed": filter === value,
+                    onClick: () => setFilter(value),
+                  },
+                  label
+                )
+              )
+            )
+          ),
+
+          // Search + overflow menu
+          h(
+            "div",
+            { className: "dsh-ag-search-tools" },
+            h(
+              "div",
+              { className: "dsh-ag-search-field" },
+              h(Input, {
+                type: "search",
+                icon: h(IconSearchOutlineRegular, null),
+                "aria-label": "Search agents",
+                placeholder: "Search agents",
+                value: search,
+                onChange: (e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value),
+              }),
+              search !== ""
+                ? h(
+                    Button,
+                    {
+                      size: "sm",
+                      className: "dsh-ag-search-clear",
+                      "aria-label": "Clear search",
+                      onClick: () => setSearch(""),
+                    },
+                    h(IconCloseOutlineRegular, null)
+                  )
+                : null
+            ),
+            h(
+              Menu,
+              {
+                open: moreMenuOpen,
+                onClose: () => setMoreMenuOpen(false),
+                align: "end",
+                portal: true,
+                anchor: h(
+                  Tooltip,
+                  { label: "More actions", side: "bottom", portal: true, disabled: moreMenuOpen },
                   h(
-                    "div",
-                    { className: "dsh-ag-card-top" },
+                    Button,
+                    {
+                      variant: "outline",
+                      className: "dsh-ag-catalog-more",
+                      "aria-label": "More actions",
+                      "aria-haspopup": "menu",
+                      "aria-expanded": moreMenuOpen,
+                      onClick: () => setMoreMenuOpen((v) => !v),
+                    },
+                    h(IconEllipsisOutlineRegular, null)
+                  )
+                ),
+              },
+              h(
+                MenuItemButton,
+                {
+                  icon: h(IconRefreshOutlineRegular, { size: 14 }),
+                  disabled: loading,
+                  onSelect: () => {
+                    setMoreMenuOpen(false);
+                    void refresh();
+                  },
+                },
+                loading ? "Refreshing…" : "Refresh"
+              ),
+              h(
+                MenuItemButton,
+                {
+                  icon: h(IconUsersOutlineRegular, { size: 14 }),
+                  disabled: agents.length === 0,
+                  onSelect: () => {
+                    setMoreMenuOpen(false);
+                    setModal({ type: "team" });
+                  },
+                },
+                "Start team chat"
+              )
+            )
+          ),
+
+          // Subtle status / error notices
+          snapshot && !snapshot.openshellHealthy
+            ? h(
+                "div",
+                { className: "dsh-ag-notice dsh-ag-notice-err" },
+                h("p", null, `Sandbox runtime needs attention: ${snapshot.openshellError || "service unreachable"}`)
+              )
+            : null,
+
+          notice
+            ? h(
+                "div",
+                { className: `dsh-ag-notice${notice.kind === "err" ? " dsh-ag-notice-err" : ""}` },
+                h("p", null, notice.text),
+                h(
+                  Button,
+                  {
+                    variant: "ghost",
+                    size: "sm",
+                    className: "dsh-ag-detail-icon-btn",
+                    "aria-label": "Dismiss notice",
+                    onClick: () => setNotice(null),
+                  },
+                  h(IconCloseOutlineRegular, { size: 13 })
+                )
+              )
+            : null,
+
+          // List / Empty / Starters
+          h(
+            "div",
+            { className: "dsh-ag-list" },
+            loading && !snapshot
+              ? h("div", { className: "dsh-ag-empty", role: "status" }, h("h2", null, "Loading agents…"))
+              : filteredAgents.length === 0
+                ? h(
+                    React.Fragment,
+                    null,
                     h(
                       "div",
-                      { className: "dsh-ag-card-id" },
+                      { className: "dsh-ag-empty", role: "status" },
+                      h(IconAgentPresetOutlineRegular, { size: 24, className: "dsh-ag-empty-glyph" }),
                       h(
-                        "div",
-                        { className: "dsh-ag-name-row" },
-                        h("span", { className: "dsh-ag-name" }, agent.name),
-                        h("span", { className: "dsh-ag-slug" }, `@${agent.id}`),
-                        h("span", { className: "dsh-ag-slug", title: "OpenShell sandbox name" }, agent.sandboxName)
-                      )
+                        "h2",
+                        null,
+                        search.trim()
+                          ? "No matching agents"
+                          : filter === "running"
+                            ? "No running agents"
+                            : filter === "idle"
+                              ? "No idle agents"
+                              : "No agents yet"
+                      ),
+                      agents.length === 0
+                        ? h(
+                            Button,
+                            { variant: "outline", className: "dsh-ag-empty-action", onClick: () => openCreate() },
+                            "Create agent"
+                          )
+                        : null
                     ),
-                    h(
-                      "span",
-                      { className: `dsh-ag-status dsh-ag-st-${agent.status}` },
-                      h("span", { className: "dsh-ag-dot" }),
-                      statusLabel(agent.status)
-                    )
-                  ),
-
-                  agent.description
-                    ? h("p", { className: "dsh-ag-desc" }, agent.description)
-                    : h("p", { className: "dsh-ag-desc", style: { opacity: 0.6 } }, "No description provided."),
-
-                  h(
-                    "div",
-                    { className: "dsh-ag-pills" },
-                    h("span", { className: "dsh-ag-pill" }, networkLabel(agent)),
-                    h("span", { className: "dsh-ag-pill" }, agent.autoApprove ? "Auto-approve" : "Ask before actions"),
-                    h("span", { className: "dsh-ag-pill" }, `${agent.cpu} vCPU · ${Math.round(agent.memoryMb / 1024)} GB`),
-                    agent.schedules.length > 0
-                      ? h("span", { className: "dsh-ag-pill" }, `${agent.schedules.length} schedule${agent.schedules.length === 1 ? "" : "s"}`)
-                      : null
-                  ),
-
-                  h(
-                    "div",
-                    { className: "dsh-ag-actions" },
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "dsh-ag-btn dsh-ag-btn-primary dsh-ag-btn-sm",
-                        disabled: isBusy,
-                        onClick: () => void handleChat(agent),
-                      },
-                      isBusy ? "Opening…" : "Chat"
-                    ),
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "dsh-ag-btn dsh-ag-btn-sm",
-                        disabled: isBusy,
-                        onClick: () => setModal({ type: "run", agent }),
-                      },
-                      "Run Task"
-                    ),
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "dsh-ag-btn dsh-ag-btn-sm",
-                        disabled: isBusy,
-                        onClick: () => setModal({ type: "schedule", agent }),
-                      },
-                      "Schedule"
-                    ),
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "dsh-ag-btn dsh-ag-btn-sm",
-                        disabled: isBusy,
-                        onClick: () => setModal({ type: "sync", agent }),
-                      },
-                      "Sync"
-                    ),
-                    h(
-                      "button",
-                      {
-                        type: "button",
-                        className: "dsh-ag-btn dsh-ag-btn-sm",
-                        onClick: () => setExpandedMore((prev) => ({ ...prev, [agent.id]: !prev[agent.id] })),
-                      },
-                      moreOpen ? "Less" : "More"
-                    )
-                  ),
-
-                  moreOpen
-                    ? h(
-                        "div",
-                        { className: "dsh-ag-more-bar" },
-                        agent.status === "ready"
-                          ? h(
-                              "button",
-                              { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", disabled: isBusy, onClick: () => void handleLifecycle(agent, "sleep") },
-                              "Sleep"
+                    showStarters
+                      ? h(
+                          "div",
+                          { className: "dsh-ag-recs" },
+                          h("h3", { className: "dsh-ag-recs-heading" }, "Starter templates"),
+                          h(
+                            "ul",
+                            { className: "dsh-ag-rec-grid" },
+                            STARTER_TEMPLATES.map((tpl) =>
+                              h(
+                                "li",
+                                { key: tpl.key },
+                                h(
+                                  Button,
+                                  { className: "dsh-ag-rec", onClick: () => openCreate(tpl.draft) },
+                                  h(
+                                    "span",
+                                    { className: "dsh-ag-rec-tile" },
+                                    h(IconAgentPresetOutlineRegular, { size: 20 })
+                                  ),
+                                  h(
+                                    "span",
+                                    { className: "dsh-ag-rec-body" },
+                                    h("span", { className: "dsh-ag-rec-title" }, tpl.title),
+                                    h("span", { className: "dsh-ag-rec-desc" }, tpl.description),
+                                    h("span", { className: "dsh-ag-rec-meta" }, tpl.meta)
+                                  )
+                                )
+                              )
                             )
-                          : h(
-                              "button",
-                              { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", disabled: isBusy, onClick: () => void handleLifecycle(agent, "wake") },
-                              "Wake"
-                            ),
-                        h(
-                          "button",
-                          { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", disabled: isBusy, onClick: () => void handleLifecycle(agent, "reset") },
-                          "Reset Workspace"
-                        ),
-                        h(
-                          "button",
-                          { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: () => setModal({ type: "logs", agent }) },
-                          "Activity Log"
-                        ),
-                        h(
-                          "button",
-                          { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm", onClick: () => setModal({ type: "edit", agent }) },
-                          "Edit"
-                        ),
-                        h(
-                          "button",
-                          { type: "button", className: "dsh-ag-btn dsh-ag-btn-sm dsh-ag-btn-danger", onClick: () => setModal({ type: "delete", agent }) },
-                          "Delete"
+                          )
                         )
+                      : null
+                  )
+                : h(
+                    "ul",
+                    { className: "dsh-ag-list-rows", "aria-label": "Agents" },
+                    filteredAgents.map((agent) => {
+                      const isSelected = selectedId === agent.id && createDraft === null;
+                      const isDim = agent.status !== "ready" && agent.status !== "creating";
+                      return h(
+                        "li",
+                        { key: agent.id, className: "dsh-ag-row-item" },
+                        h(
+                          Button,
+                          {
+                            className: `dsh-ag-row${isSelected ? " dsh-ag-row-selected" : ""}${isDim ? " dsh-ag-row-dim" : ""}`,
+                            "aria-expanded": isSelected,
+                            onClick: () => {
+                              setCreateDraft(null);
+                              setSelectedId(agent.id);
+                              setDetailTab("overview");
+                            },
+                          },
+                          h(IconAgentPresetOutlineRegular, { className: "dsh-ag-row-glyph" }),
+                          h(
+                            "span",
+                            { className: "dsh-ag-row-content" },
+                            h("span", { className: "dsh-ag-row-title" }, agent.name),
+                            h(
+                              "span",
+                              { className: "dsh-ag-row-summary" },
+                              h("span", { className: "dsh-ag-meta" }, statusText(agent.status)),
+                              h("span", { className: "dsh-ag-meta dsh-ag-mono" }, agent.sandboxName),
+                              h("span", { className: "dsh-ag-meta" }, networkShortLabel(agent)),
+                              h("span", { className: "dsh-ag-meta" }, agent.autoApprove ? "Auto-approve" : "Ask before edits"),
+                              agent.schedules.length > 0
+                                ? h(
+                                    "span",
+                                    { className: "dsh-ag-meta" },
+                                    `${agent.schedules.length} schedule${agent.schedules.length === 1 ? "" : "s"}`
+                                  )
+                                : null
+                            )
+                          )
+                        ),
+                        h(
+                          Tooltip,
+                          { label: `Start chat with ${agent.name}`, side: "left", portal: true },
+                          h(
+                            Button,
+                            {
+                              variant: "ghost",
+                              size: "sm",
+                              className: "dsh-ag-row-quick",
+                              disabled: chatBusyId === agent.id,
+                              "aria-label": `Start chat with ${agent.name}`,
+                              onClick: (e: React.MouseEvent) => {
+                                e.stopPropagation();
+                                void handleStartChat(agent);
+                              },
+                            },
+                            h(IconNewChatOutlineRegular, { size: 15 })
+                          )
+                        )
+                      );
+                    })
+                  )
+          )
+        )
+      )
+    ),
+
+    // Split right-hand Detail / Create Pane
+    createDraft !== null
+      ? h(
+          "aside",
+          { className: "dsh-ag-detail", "aria-label": "Create agent" },
+          h(
+            "div",
+            { className: "dsh-ag-detail-bar" },
+            h("h2", { className: "dsh-ag-create-title" }, "New agent"),
+            h(
+              "div",
+              { className: "dsh-ag-detail-actions" },
+              h(
+                Button,
+                {
+                  variant: "ghost",
+                  size: "sm",
+                  className: "dsh-ag-detail-icon-btn",
+                  "aria-label": "Close",
+                  onClick: closeDetail,
+                },
+                h(IconCloseOutlineRegular, { size: 15 })
+              )
+            )
+          ),
+          h(AgentConfigForm, {
+            mode: "create",
+            initial: createDraft,
+            providers: snapshot?.providers ?? [],
+            busy: actionBusy,
+            onCancel: closeDetail,
+            onSubmit: handleCreate,
+          })
+        )
+      : selectedAgent !== undefined
+        ? h(
+            "aside",
+            { className: "dsh-ag-detail", "aria-label": selectedAgent.name },
+            h(
+              "div",
+              { className: "dsh-ag-detail-bar" },
+              h(
+                "div",
+                { className: "dsh-ag-detail-tabs", role: "tablist" },
+                (
+                  [
+                    ["overview", "Overview"],
+                    ["config", "Configuration"],
+                    ["activity", "Activity"],
+                  ] as const
+                ).map(([tabKey, label]) =>
+                  h(
+                    "button",
+                    {
+                      key: tabKey,
+                      type: "button",
+                      role: "tab",
+                      className: "dsh-ag-detail-tab",
+                      "aria-selected": detailTab === tabKey,
+                      onClick: () => setDetailTab(tabKey),
+                    },
+                    label
+                  )
+                )
+              ),
+              h(
+                "div",
+                { className: "dsh-ag-detail-actions" },
+                h(
+                  Menu,
+                  {
+                    open: detailMenuOpen,
+                    onClose: () => setDetailMenuOpen(false),
+                    align: "end",
+                    portal: true,
+                    anchor: h(
+                      Tooltip,
+                      { label: "Agent actions", side: "bottom", portal: true, disabled: detailMenuOpen },
+                      h(
+                        Button,
+                        {
+                          variant: "ghost",
+                          size: "sm",
+                          className: "dsh-ag-detail-icon-btn",
+                          "aria-label": "Agent actions",
+                          "aria-haspopup": "menu",
+                          "aria-expanded": detailMenuOpen,
+                          disabled: actionBusy,
+                          onClick: () => setDetailMenuOpen((v) => !v),
+                        },
+                        h(IconEllipsisOutlineRegular, { size: 16 })
                       )
+                    ),
+                  },
+                  selectedAgent.status === "ready"
+                    ? h(
+                        MenuItemButton,
+                        {
+                          icon: h(IconPauseOutlineRegular, { size: 14 }),
+                          disabled: actionBusy,
+                          onSelect: () => void handleLifecycle(selectedAgent, "sleep"),
+                        },
+                        "Put sandbox to sleep"
+                      )
+                    : h(
+                        MenuItemButton,
+                        {
+                          icon: h(IconPlayOutlineRegular, { size: 14 }),
+                          disabled: actionBusy,
+                          onSelect: () => void handleLifecycle(selectedAgent, "wake"),
+                        },
+                        "Wake sandbox"
+                      ),
+                  h(
+                    MenuItemButton,
+                    {
+                      icon: h(IconUploadOutlineRegular, { size: 14 }),
+                      disabled: actionBusy,
+                      onSelect: () => {
+                        setDetailMenuOpen(false);
+                        setModal({ type: "sync", agent: selectedAgent });
+                      },
+                    },
+                    "Sync files…"
+                  ),
+                  h(
+                    MenuItemButton,
+                    {
+                      icon: h(IconRefreshOutlineRegular, { size: 14 }),
+                      disabled: actionBusy,
+                      onSelect: () => void handleLifecycle(selectedAgent, "reset"),
+                    },
+                    "Reset /workspace"
+                  ),
+                  h(
+                    MenuItemButton,
+                    {
+                      separatorBefore: true,
+                      danger: true,
+                      icon: h(IconTrashOutlineRegular, { size: 14 }),
+                      disabled: actionBusy,
+                      onSelect: () => {
+                        setDetailMenuOpen(false);
+                        setModal({ type: "delete", agent: selectedAgent });
+                      },
+                    },
+                    "Delete agent"
+                  )
+                ),
+                h(
+                  Button,
+                  {
+                    variant: "ghost",
+                    size: "sm",
+                    className: "dsh-ag-detail-icon-btn",
+                    "aria-label": "Close details",
+                    onClick: closeDetail,
+                  },
+                  h(IconCloseOutlineRegular, { size: 15 })
+                )
+              )
+            ),
+
+            detailTab === "overview"
+              ? h(
+                  "div",
+                  { className: "dsh-ag-detail-scroll" },
+                  h("h2", { className: "dsh-ag-detail-name" }, selectedAgent.name),
+                  h(
+                    "p",
+                    { className: "dsh-ag-detail-sub" },
+                    `${statusText(selectedAgent.status)} · ${selectedAgent.sandboxName} · ${selectedAgent.cpu} vCPU · ${Math.round(selectedAgent.memoryMb / 1024)} GB`
+                  ),
+                  selectedAgent.description
+                    ? h("p", { className: "dsh-ag-detail-desc" }, selectedAgent.description)
                     : null,
 
-                  agent.recentSessions.length > 0
+                  h(
+                    "div",
+                    { className: "dsh-ag-detail-cta" },
+                    h(
+                      Button,
+                      {
+                        variant: "primary",
+                        size: "sm",
+                        className: "dsh-ag-header-action",
+                        icon: h(IconNewChatOutlineRegular, { size: 14 }),
+                        disabled: chatBusyId === selectedAgent.id,
+                        onClick: () => void handleStartChat(selectedAgent),
+                      },
+                      chatBusyId === selectedAgent.id ? "Opening…" : "Start chat"
+                    ),
+                    h(
+                      Button,
+                      {
+                        variant: "outline",
+                        size: "sm",
+                        className: "dsh-ag-header-action",
+                        icon: h(IconPlayOutlineRegular, { size: 14 }),
+                        onClick: () => setModal({ type: "run", agent: selectedAgent }),
+                      },
+                      "Run task"
+                    ),
+                    h(
+                      Button,
+                      {
+                        variant: "outline",
+                        size: "sm",
+                        className: "dsh-ag-header-action",
+                        icon: h(IconClockOutlineRegular, { size: 14 }),
+                        onClick: () => setModal({ type: "schedule", agent: selectedAgent }),
+                      },
+                      "Schedule"
+                    )
+                  ),
+
+                  h(
+                    "div",
+                    { className: "dsh-ag-rule-rows" },
+                    h(
+                      "div",
+                      { className: "dsh-ag-rule-row" },
+                      h("span", { className: "dsh-ag-rule-label" }, "Sandbox"),
+                      h("span", { className: "dsh-ag-rule-val dsh-ag-mono" }, selectedAgent.sandboxName)
+                    ),
+                    h(
+                      "div",
+                      { className: "dsh-ag-rule-row" },
+                      h("span", { className: "dsh-ag-rule-label" }, "Workspace"),
+                      h("span", { className: "dsh-ag-rule-val dsh-ag-mono" }, "/workspace")
+                    ),
+                    h(
+                      "div",
+                      { className: "dsh-ag-rule-row" },
+                      h("span", { className: "dsh-ag-rule-label" }, "Network"),
+                      h("span", { className: "dsh-ag-rule-val" }, networkShortLabel(selectedAgent))
+                    ),
+                    h(
+                      "div",
+                      { className: "dsh-ag-rule-row" },
+                      h("span", { className: "dsh-ag-rule-label" }, "Tool approval"),
+                      h("span", { className: "dsh-ag-rule-val" }, selectedAgent.autoApprove ? "Auto-approve" : "Ask before edits")
+                    ),
+                    h(
+                      "div",
+                      { className: "dsh-ag-rule-row" },
+                      h("span", { className: "dsh-ag-rule-label" }, "New Session picker"),
+                      h("span", { className: "dsh-ag-rule-val" }, selectedAgent.name)
+                    )
+                  ),
+
+                  selectedAgent.recentSessions.length > 0
                     ? h(
                         "div",
-                        { className: "dsh-ag-sublist" },
-                        h("span", { className: "dsh-ag-sublabel" }, "Recent Sessions"),
+                        { className: "dsh-ag-section" },
+                        h("h3", { className: "dsh-ag-section-title" }, "Recent sessions"),
                         h(
                           "div",
-                          { className: "dsh-ag-chips" },
-                          agent.recentSessions.slice(0, 3).map((s) =>
+                          { className: "dsh-ag-sub-rows" },
+                          selectedAgent.recentSessions.map((s) =>
                             h(
-                              "button",
+                              Button,
                               {
                                 key: s.sessionId,
-                                type: "button",
-                                className: "dsh-ag-chip",
-                                title: s.title || s.sessionId,
+                                className: "dsh-ag-sub-row",
                                 onClick: () => props.openSession(s.sessionId),
                               },
-                              s.title || s.sessionId
+                              h("span", { className: "dsh-ag-sub-row-title" }, s.title || s.sessionId),
+                              h("span", { className: "dsh-ag-sub-row-meta" }, formatShortDate(s.createdAt) || s.kind),
+                              h(IconRightUpOutlineRegular, { size: 13, style: { color: "var(--dsw-alias-label-tertiary)" } })
                             )
                           )
                         )
                       )
                     : null,
 
-                  agent.schedules.length > 0
+                  selectedAgent.schedules.length > 0
                     ? h(
                         "div",
-                        { className: "dsh-ag-sublist" },
-                        h("span", { className: "dsh-ag-sublabel" }, "Scheduled Tasks"),
+                        { className: "dsh-ag-section" },
+                        h("h3", { className: "dsh-ag-section-title" }, "Scheduled tasks"),
                         h(
                           "div",
-                          { className: "dsh-ag-pills" },
-                          agent.schedules.slice(0, 3).map((sc) =>
+                          { className: "dsh-ag-rule-rows" },
+                          selectedAgent.schedules.map((sc) =>
                             h(
-                              "span",
-                              { key: sc.id, className: "dsh-ag-pill", title: sc.prompt },
-                              `${sc.title} (${sc.status})`
+                              "div",
+                              { key: sc.id, className: "dsh-ag-rule-row", title: sc.prompt },
+                              h("span", { className: "dsh-ag-rule-label" }, sc.title || sc.id),
+                              h("span", { className: "dsh-ag-rule-val" }, sc.status)
                             )
                           )
                         )
                       )
                     : null
-                );
-              })
-            )
-    ),
+                )
+              : detailTab === "config"
+                ? h(AgentConfigForm, {
+                    mode: "edit",
+                    initial: selectedAgent,
+                    providers: snapshot?.providers ?? [],
+                    busy: actionBusy,
+                    onCancel: () => setDetailTab("overview"),
+                    onSubmit: handleUpdate,
+                  })
+                : h(AgentActivityTab, { agent: selectedAgent })
+          )
+        : null,
 
-    modal?.type === "create"
-      ? h(AgentFormModal, {
-          mode: "create",
-          initial: modal.preset,
-          providers: snapshot?.providers ?? [],
-          busy: modalBusy,
-          onClose: () => setModal(null),
-          onSubmit: handleCreateOrEdit,
-        })
-      : null,
-
-    modal?.type === "edit"
-      ? h(AgentFormModal, {
-          mode: "edit",
-          initial: modal.agent,
-          providers: snapshot?.providers ?? [],
-          busy: modalBusy,
-          onClose: () => setModal(null),
-          onSubmit: handleCreateOrEdit,
-        })
-      : null,
-
-    modal?.type === "team"
-      ? h(TeamChatModal, {
-          agents,
-          busy: modalBusy,
-          onClose: () => setModal(null),
-          onStart: async (payload) => {
-            setModalBusy(true);
-            try {
-              const res = await callApi<{ sessionId: string; state?: AgentsStateSnapshot }>("/team-chat", {
-                method: "POST",
-                headers: MUTATION_HEADERS,
-                body: JSON.stringify(payload),
-              });
-              if (res.state) applySnapshot(res.state);
-              setModal(null);
-              props.openSession(res.sessionId);
-            } finally {
-              setModalBusy(false);
-            }
-          },
-        })
-      : null,
-
+    // Native modals for targeted secondary flows
     modal?.type === "run"
       ? h(RunTaskModal, {
           agent: modal.agent,
-          busy: modalBusy,
+          busy: actionBusy,
           onClose: () => setModal(null),
           onRun: async (task, syncFromHost) => {
-            setModalBusy(true);
+            setActionBusy(true);
             try {
               const res = await callApi<{ sessionId: string; state?: AgentsStateSnapshot }>("/run", {
                 method: "POST",
@@ -1723,7 +2273,7 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
               setModal(null);
               props.openSession(res.sessionId);
             } finally {
-              setModalBusy(false);
+              setActionBusy(false);
             }
           },
         })
@@ -1732,10 +2282,10 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
     modal?.type === "schedule"
       ? h(ScheduleModal, {
           agent: modal.agent,
-          busy: modalBusy,
+          busy: actionBusy,
           onClose: () => setModal(null),
           onSubmit: async (payload) => {
-            setModalBusy(true);
+            setActionBusy(true);
             try {
               const res = await callApi<{ state: AgentsStateSnapshot }>("/schedule", {
                 method: "POST",
@@ -1744,9 +2294,9 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
               });
               applySnapshot(res.state);
               setModal(null);
-              showNotice("ok", `Scheduled "${payload.title}" for ${modal.agent.name}.`);
+              setNotice({ kind: "ok", text: `Scheduled "${payload.title}" for ${modal.agent.name}.` });
             } finally {
-              setModalBusy(false);
+              setActionBusy(false);
             }
           },
         })
@@ -1756,10 +2306,10 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
       ? h(SyncModal, {
           agent: modal.agent,
           defaultWorkspace: snapshot?.defaultWorkspace || "/home/bdubs/workspace",
-          busy: modalBusy,
+          busy: actionBusy,
           onClose: () => setModal(null),
           onSync: async (direction, hostPath, sandboxPath) => {
-            setModalBusy(true);
+            setActionBusy(true);
             try {
               await callApi("/sync", {
                 method: "POST",
@@ -1767,43 +2317,65 @@ function AgentsPanel(props: { openSession: (sessionId: string) => void }) {
                 body: JSON.stringify({ id: modal.agent.id, direction, hostPath, sandboxPath }),
               });
               setModal(null);
-              showNotice("ok", direction === "upload" ? `Uploaded ${hostPath} → ${sandboxPath}.` : `Downloaded ${sandboxPath} → ${hostPath}.`);
+              setNotice({
+                kind: "ok",
+                text: direction === "upload" ? `Uploaded ${hostPath} → ${sandboxPath}.` : `Downloaded ${sandboxPath} → ${hostPath}.`,
+              });
             } finally {
-              setModalBusy(false);
+              setActionBusy(false);
             }
           },
         })
       : null,
 
-    modal?.type === "logs"
-      ? h(LogsModal, { agent: modal.agent, onClose: () => setModal(null) })
+    modal?.type === "team"
+      ? h(TeamChatModal, {
+          agents,
+          busy: actionBusy,
+          onClose: () => setModal(null),
+          onStart: async (payload) => {
+            setActionBusy(true);
+            try {
+              const res = await callApi<{ sessionId: string; state?: AgentsStateSnapshot }>("/team-chat", {
+                method: "POST",
+                headers: MUTATION_HEADERS,
+                body: JSON.stringify(payload),
+              });
+              if (res.state) applySnapshot(res.state);
+              setModal(null);
+              props.openSession(res.sessionId);
+            } finally {
+              setActionBusy(false);
+            }
+          },
+        })
       : null,
 
     modal?.type === "delete"
-      ? h(
-          "div",
-          { className: "dsh-ag-backdrop", onClick: (e: React.MouseEvent) => { if (e.target === e.currentTarget && !modalBusy) setModal(null); } },
-          h(
+      ? h(Modal, {
+          open: true,
+          tone: "warning",
+          onClose: () => { if (!actionBusy) setModal(null); },
+          title: `Delete "${modal.agent.name}"?`,
+          closeLabel: "Close",
+          description:
+            "Removes this agent from the New Session mode picker and permanently destroys its isolated /workspace sandbox. Past chat transcripts remain stored.",
+          footer: h(
             "div",
-            { className: "dsh-ag-modal", style: { maxWidth: 440 } },
-            h("h3", { className: "dsh-ag-modal-title" }, `Delete "${modal.agent.name}"?`),
+            { className: "dsh-ag-modal-actions" },
+            h(Button, { variant: "outline", disabled: actionBusy, onClick: () => setModal(null) }, "Cancel"),
             h(
-              "p",
-              { className: "dsh-ag-desc" },
-              "This permanently removes the agent definition, unregisters its Workspace group, and destroys its isolated /workspace container. Past chat logs remain stored."
-            ),
-            h(
-              "div",
-              { className: "dsh-ag-modal-foot" },
-              h("button", { type: "button", className: "dsh-ag-btn", disabled: modalBusy, onClick: () => setModal(null) }, "Cancel"),
-              h(
-                "button",
-                { type: "button", className: "dsh-ag-btn dsh-ag-btn-danger", disabled: modalBusy, onClick: () => void handleDelete(modal.agent) },
-                modalBusy ? "Deleting…" : "Delete Agent"
-              )
+              Button,
+              {
+                variant: "outline",
+                className: "dsh-ag-delete-btn",
+                disabled: actionBusy,
+                onClick: () => void handleDelete(modal.agent),
+              },
+              actionBusy ? "Deleting…" : "Delete agent"
             )
-          )
-        )
+          ),
+        })
       : null
   );
 }
@@ -1826,8 +2398,8 @@ export function apply(ctx: ClientContext): void {
     registerLocale();
   }
 
-  let uiWorkspaceService: { openSession?(sessionId: string): void } | undefined;
-  let layoutService: { selectPanel?(id: string | null): void } | undefined;
+  let uiWorkspaceService: UiWorkspaceServiceLike | undefined;
+  let layoutService: LayoutServiceLike | undefined;
 
   if (typeof ctx.inject === "function") {
     try {
@@ -1858,6 +2430,19 @@ export function apply(ctx: ClientContext): void {
     }
   };
 
+  const startAgentDraft = (presetId: string): boolean => {
+    if (uiWorkspaceService && typeof uiWorkspaceService.startSession === "function") {
+      try {
+        uiWorkspaceService.startSession(undefined, { clearPreviousDraft: false, agentPreset: presetId });
+        layoutService?.selectPanel?.(null);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  };
+
   const openAgentsPanel = () => {
     if (layoutService && typeof layoutService.selectPanel === "function") {
       layoutService.selectPanel(PANEL_ID);
@@ -1867,7 +2452,7 @@ export function apply(ctx: ClientContext): void {
   const mountMainPanel = () =>
     ctx.slots?.register(
       { name: "main", key: PANEL_ID, locale: NS },
-      () => h(AgentsPanel, { openSession })
+      () => h(AgentsPanel, { openSession, startAgentDraft })
     );
 
   const mountSidebarEntry = () =>
@@ -1879,7 +2464,8 @@ export function apply(ctx: ClientContext): void {
         label: () => ctx.locale?.bind?.(NS)?.("title") || "Agents",
         locale: NS,
       },
-      (ownerProps?: { size?: number }) => h(AgentsSidebarIcon, { size: ownerProps?.size })
+      (ownerProps?: { size?: number }) =>
+        h(IconAgentPresetOutlineRegular, { size: typeof ownerProps?.size === "number" ? ownerProps.size : 16 })
     );
 
   const mountEnvironmentRow = () =>
@@ -1892,38 +2478,6 @@ export function apply(ctx: ClientContext): void {
       },
       (ownerProps?: { sessionId?: string; useProjection?: (key: string) => any }) =>
         h(SandboxEnvironmentRow, {
-          sessionId: ownerProps?.sessionId,
-          useProjection: ownerProps?.useProjection,
-          openAgentsPanel,
-        })
-    );
-
-  const mountHeaderBadge = () =>
-    ctx.slots?.register(
-      {
-        name: "conversation.session.header.actions",
-        id: "dsh-openshell-agent-badge",
-        order: 0,
-        locale: NS,
-      },
-      (ownerProps?: { sessionId?: string; useProjection?: (key: string) => any }) =>
-        h(ChatAgentBadge, {
-          sessionId: ownerProps?.sessionId,
-          useProjection: ownerProps?.useProjection,
-          openAgentsPanel,
-        })
-    );
-
-  const mountHeroBadge = () =>
-    ctx.slots?.register(
-      {
-        name: "conversation.hero.options",
-        id: "dsh-openshell-hero-badge",
-        order: 0,
-        locale: NS,
-      },
-      (ownerProps?: { sessionId?: string; useProjection?: (key: string) => any }) =>
-        h(ChatAgentBadge, {
           sessionId: ownerProps?.sessionId,
           useProjection: ownerProps?.useProjection,
           openAgentsPanel,
@@ -1956,16 +2510,12 @@ export function apply(ctx: ClientContext): void {
     ctx.slots.inject("main", mountMainPanel);
     ctx.slots.inject("sidebar.panellist", mountSidebarEntry);
     ctx.slots.inject("conversation.session.panel.environment.row", mountEnvironmentRow);
-    ctx.slots.inject("conversation.session.header.actions", mountHeaderBadge);
-    ctx.slots.inject("conversation.hero.options", mountHeroBadge);
     ctx.slots.inject("sidebar.session.row.leading", mountSidebarRowLeading);
     ctx.slots.inject("sidebar.session.row.hover", mountSidebarRowHover);
   } else {
     mountMainPanel();
     mountSidebarEntry();
     mountEnvironmentRow();
-    mountHeaderBadge();
-    mountHeroBadge();
     mountSidebarRowLeading();
     mountSidebarRowHover();
   }

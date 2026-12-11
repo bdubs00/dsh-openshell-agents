@@ -58,6 +58,7 @@ export interface AgentScheduleSummary {
 }
 
 export interface AgentView extends AgentDefinition {
+  presetId: string;
   status: AgentRuntimeStatus;
   sandboxName: string;
   sandboxPhase?: string;

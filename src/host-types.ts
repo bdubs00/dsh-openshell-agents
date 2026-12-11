@@ -148,6 +148,18 @@ export interface WorkspaceRegistryLike {
   delete(id: string): Promise<boolean>;
 }
 
+export interface AgentPresetRegistryLike {
+  register(def: {
+    readonly id: string;
+    readonly name?: string;
+    readonly description?: string;
+    readonly order?: number;
+    readonly plugins: readonly Record<string, unknown>[];
+  }): Promise<() => Promise<void>>;
+  presetForSession(session: SessionLike): string | null;
+  list?(): Promise<readonly { id: string; name?: string; description?: string; broken?: string }[]>;
+}
+
 export interface AgentTeamServiceLike {
   isEnabled(caller: AgentLike): boolean;
   setEnabled(agent: AgentLike, enabled: boolean, signal?: AbortSignal): Promise<void>;
@@ -179,7 +191,9 @@ export interface HostContext {
   sessionController?: SessionControllerLike;
   schedule?: ScheduleServiceLike;
   workspaceRegistry?: WorkspaceRegistryLike;
+  agentPresets?: AgentPresetRegistryLike;
   agentTeams?: AgentTeamServiceLike;
+  extend?(meta: Record<string, unknown>): HostContext;
   connection?: {
     fetch?: {
       register(route: ConnectionFetchRegistration): () => void;

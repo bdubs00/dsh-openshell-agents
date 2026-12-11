@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type {
   AgentLike,
+  AgentPresetRegistryLike,
   AgentTeamServiceLike,
   ConnectionFetchRegistration,
   EnvironmentTransport,
@@ -11,11 +11,16 @@ import type {
   ScheduleServiceLike,
   SessionControllerLike,
   SessionLike,
-  WorkspaceEntityLike,
   WorkspaceRegistryLike,
 } from "./host-types.js";
 import { DEFAULT_BASE_IMAGE, OpenShellManager } from "./openshell.js";
 import { DEV_PRESET_DOMAINS } from "./policy.js";
+import {
+  agentIdFromPreset,
+  buildPresetPluginsForAgent,
+  presetIdForAgent,
+  resolveWebAppBaseUrl,
+} from "./preset.js";
 import { AgentStore, sandboxNameFor } from "./store.js";
 import type {
   AgentDefinition,
@@ -99,13 +104,12 @@ async function readJsonBody<T = Record<string, any>>(req: Request): Promise<T> {
   }
 }
 
-function resolveDefaultHostWorkspace(ctx: HostContext, store: AgentStore): { workspaceId?: string; cwd: string } {
+function resolveDefaultHostWorkspace(ctx: HostContext): { workspaceId?: string; cwd: string } {
   const registry = safeService<WorkspaceRegistryLike>(ctx, "workspaceRegistry");
-  const agentWsIds = new Set(store.listAgents().map((a) => a.workspaceId).filter(Boolean));
   if (registry && typeof registry.list === "function") {
     const all = [...registry.list()];
-    const nonAgent = all.find((ws) => !agentWsIds.has(ws.id));
-    if (nonAgent) return { workspaceId: nonAgent.id, cwd: nonAgent.path };
+    const preferred = all.find((ws) => !ws.path.includes("/.dsh/agents/workspaces/"));
+    if (preferred) return { workspaceId: preferred.id, cwd: preferred.path };
     if (all[0]) return { workspaceId: all[0].id, cwd: all[0].path };
   }
   return { cwd: join(homedir(), "Documents", "deepseek-harness", "default-workspace") };
@@ -127,24 +131,18 @@ function describeNetworkPolicy(agent: AgentDefinition): string {
   return `Custom allowlist (${modeLabel}): ${agent.customDomains.join(", ") || "none"}.`;
 }
 
-function buildAgentSystemPrompt(agent: AgentDefinition): string {
+function buildAgentRuntimeInstructions(agent: AgentDefinition): string {
   const sections: string[] = [
-    `You are "${agent.name}" (agent id: ${agent.id}, sandbox: ${sandboxNameFor(agent.id)}), a dedicated specialist agent running inside your own isolated Linux workspace.`,
-  ];
-  if (agent.description) {
-    sections.push(`Role summary: ${agent.description}`);
-  }
-  sections.push(
     [
-      "Environment details:",
-      "- Your persistent working directory is `/workspace` (files here persist across conversations and scheduled runs until the agent is reset).",
-      "- Pre-installed toolchain: Node.js 24, Python 3 (with pip and uv), Go, git, GitHub CLI (`gh`), ripgrep (`rg`), jq, sqlite3, and build-essential.",
+      `Isolated sandbox environment (${sandboxNameFor(agent.id)}):`,
+      "- Persistent working directory: `/workspace` (files persist across sessions and scheduled runs until reset).",
+      "- Toolchain: Node.js 24, Python 3 (pip + uv), Go, git, GitHub CLI (`gh`), ripgrep (`rg`), jq, sqlite3, build-essential.",
       `- Network policy: ${describeNetworkPolicy(agent)}`,
-      "- Your file tools (`read`, `write`, `edit`, `glob`, `grep`) and `bash` execute directly inside your isolated workspace.",
-    ].join("\n")
-  );
+      "- File tools (`read`, `write`, `edit`, `glob`, `grep`) and `bash` execute directly inside this isolated workspace.",
+    ].join("\n"),
+  ];
   if (agent.instructions) {
-    sections.push(`Agent instructions:\n${agent.instructions}`);
+    sections.push(`Specialist instructions for ${agent.name}:\n${agent.instructions}`);
   }
   return sections.join("\n\n");
 }
@@ -158,7 +156,7 @@ function buildTeamRosterPrompt(members: readonly AgentDefinition[]): string {
   return [
     "You are coordinating a multi-agent team with access to BOTH:",
     "1. Native DSH **Agent Teams** (`team_task_create`, `team_task_list`, `team_task_update`, `subagent`, `subagent_fork`, `send_message`, `wait_agent`) for teammates sharing the lead workspace.",
-    "2. Isolated OpenShell **Specialist Agents** via `list_sandbox_agents` and `invoke_sandbox_agent` (which is concurrency-safe and can be called in parallel across multiple specialists).",
+    "2. Isolated OpenShell **Specialist Agents** via `list_sandbox_agents` and `invoke_sandbox_agent` (concurrency-safe: call in parallel across multiple specialists).",
     "",
     "Assigned specialist sandbox agents for this team:",
     ...lines,
@@ -221,33 +219,79 @@ export async function apply(ctx: HostContext): Promise<() => void> {
     logger: ctx.logger,
   });
 
+  const webAppBaseUrl = resolveWebAppBaseUrl();
   const envDisposers = new Map<string, () => void>();
+  const presetDisposers = new Map<string, () => Promise<void>>();
   const pendingBindings = new Map<string, string>();
   const pendingTeamRosters = new Map<string, string[]>();
+  const liveAgentCleanup = new WeakMap<AgentLike, (() => void)[]>();
   const lifetime = new AbortController();
 
-  // Ensure each Agent has a dedicated native DSH Workspace so its chats group neatly in the sidebar instead of "Ungrouped".
-  const ensureAgentWorkspace = async (agent: AgentDefinition): Promise<WorkspaceEntityLike | undefined> => {
-    const wsRegistry = safeService<WorkspaceRegistryLike>(ctx, "workspaceRegistry");
-    if (!wsRegistry) return undefined;
-    const dir = agent.workspacePath || store.workspacePathFor(agent.id);
-    await mkdir(dir, { recursive: true });
-    let ws = agent.workspaceId ? wsRegistry.get(agent.workspaceId) : undefined;
-    if (!ws) {
-      ws = await wsRegistry.create(dir, `Agent: ${agent.name}`);
-      await store.setWorkspaceLink(agent.id, ws.id, ws.path);
-    }
-    return ws;
+  const notifyPresetsUpdated = (): void => {
+    try {
+      ctx.emit?.("settings/document-updated", "settings.agentPreset");
+    } catch { /* ignore */ }
   };
 
-  const syncAllAgentWorkspaces = async (): Promise<void> => {
-    for (const agent of store.listAgents()) {
-      try {
-        await ensureAgentWorkspace(agent);
-      } catch (err) {
-        ctx.logger?.warn?.("[dsh-openshell-agents] Workspace sync failed for %s: %s", agent.id, String(err));
+  // Clean up any legacy synthetic per-agent Workspaces created by earlier v0.2.0 builds so
+  // Workspaces remain purely real host folders and Agents live cleanly in the native Agent Preset seam.
+  const cleanupLegacyAgentWorkspaces = async (): Promise<void> => {
+    const wsRegistry = safeService<WorkspaceRegistryLike>(ctx, "workspaceRegistry");
+    if (!wsRegistry) return;
+    for (const ws of [...wsRegistry.list()]) {
+      if (ws.path.includes("/.dsh/agents/workspaces/")) {
+        await wsRegistry.delete(ws.id).catch(() => {});
       }
     }
+    for (const agent of store.listAgents()) {
+      if (agent.workspaceId) {
+        await store.setWorkspaceLink(agent.id, undefined, store.workspacePathFor(agent.id)).catch(() => {});
+      }
+    }
+  };
+
+  const registerPresetForAgent = async (agent: AgentDefinition, orderIndex = 0): Promise<void> => {
+    const prev = presetDisposers.get(agent.id);
+    if (prev) {
+      presetDisposers.delete(agent.id);
+      await prev().catch(() => {});
+    }
+    const baseCtx = typeof ctx.extend === "function" ? ctx.extend({ baseUrl: webAppBaseUrl }) : ctx;
+    const registry = safeService<AgentPresetRegistryLike>(baseCtx, "agentPresets");
+    if (!registry?.register) return;
+
+    const sbName = sandboxNameFor(agent.id);
+    const descParts = [
+      agent.description || "Isolated specialist agent",
+      `Sandbox ${sbName} · ${agent.networkPreset}`,
+    ];
+    try {
+      const dispose = await registry.register({
+        id: presetIdForAgent(agent.id),
+        name: agent.name,
+        description: descParts.join(" — "),
+        order: 50 + orderIndex,
+        plugins: buildPresetPluginsForAgent(agent, webAppBaseUrl),
+      });
+      presetDisposers.set(agent.id, dispose);
+    } catch (err) {
+      ctx.logger?.warn?.("[dsh-openshell-agents] Preset registration failed for %s: %s", agent.id, String(err));
+    }
+  };
+
+  const unregisterPresetForAgent = async (agentId: string): Promise<void> => {
+    const prev = presetDisposers.get(agentId);
+    if (!prev) return;
+    presetDisposers.delete(agentId);
+    await prev().catch(() => {});
+  };
+
+  const syncAllAgentPresets = async (): Promise<void> => {
+    const list = store.listAgents();
+    for (let i = 0; i < list.length; i++) {
+      await registerPresetForAgent(list[i], i);
+    }
+    notifyPresetsUpdated();
   };
 
   const registerEnvironmentForAgent = (agent: AgentDefinition): void => {
@@ -286,56 +330,80 @@ export async function apply(ctx: HostContext): Promise<() => void> {
     registerEnvironmentForAgent(agent);
   }
 
-  // Sync DSH Workspaces for existing Agents as soon as workspaceRegistry is ready
   if (safeService<WorkspaceRegistryLike>(ctx, "workspaceRegistry")) {
-    void syncAllAgentWorkspaces();
+    void cleanupLegacyAgentWorkspaces();
   } else if (typeof ctx.inject === "function") {
     ctx.inject(["workspaceRegistry"], () => {
-      void syncAllAgentWorkspaces();
+      void cleanupLegacyAgentWorkspaces();
     });
   }
 
-  // Resolve which Agent (if any) owns a Session: direct binding, Agent Workspace cwd, or parent subagent lineage.
+  if (safeService<AgentPresetRegistryLike>(ctx, "agentPresets")) {
+    await syncAllAgentPresets();
+  } else if (typeof ctx.inject === "function") {
+    ctx.inject(["agentPresets"], () => {
+      void syncAllAgentPresets();
+    });
+  }
+
+  const clearLiveAgentHooks = (agent: AgentLike): void => {
+    const hooks = liveAgentCleanup.get(agent);
+    if (!hooks) return;
+    liveAgentCleanup.delete(agent);
+    for (const off of hooks) {
+      try { off(); } catch { /* ignore */ }
+    }
+  };
+
   const resolveAgentForSession = (
-    session: SessionLike
+    session: SessionLike,
+    explicitPresetId?: string | null
   ): { agentDef: AgentDefinition; inheritedFromParent: boolean } | undefined => {
+    // 1. Native DSH Agent Preset selection (authoritative for new sessions & hero switches!)
+    const presetSvc = safeService<AgentPresetRegistryLike>(ctx, "agentPresets");
+    const activePreset = explicitPresetId !== undefined
+      ? explicitPresetId
+      : presetSvc?.presetForSession?.(session) ?? session.header?.agentPreset;
+    const fromPreset = agentIdFromPreset(activePreset);
+    if (fromPreset) {
+      const def = store.getAgent(fromPreset);
+      if (def) return { agentDef: def, inheritedFromParent: session.header?.origin === "subagent" };
+    }
+
+    // 2. Direct binding (for legacy sessions or explicit programmatic runs)
     const directId = pendingBindings.get(session.id) ?? store.getAgentIdForSession(session.id);
     if (directId) {
       const def = store.getAgent(directId);
       if (def) return { agentDef: def, inheritedFromParent: false };
     }
 
-    // If user clicked the native "+" New Session button on an Agent's Workspace in the sidebar, bind automatically!
-    const byWs = store.getAgentByWorkspacePath(session.header?.cwd);
-    if (byWs) {
-      const isSubagent = session.header?.origin === "subagent";
-      return { agentDef: byWs, inheritedFromParent: isSubagent };
-    }
-
-    // Propagate parent's OpenShell sandbox to subagent / native Agent Team children!
+    // 3. Parent subagent lineage (native Agent Team subagents inherit parent's OpenShell sandbox!)
     const parentId = session.header?.parentSession;
     if (parentId) {
-      const parentAgentId = pendingBindings.get(parentId) ?? store.getAgentIdForSession(parentId);
-      if (parentAgentId) {
-        const def = store.getAgent(parentAgentId);
-        if (def) return { agentDef: def, inheritedFromParent: true };
-      }
       const parentSession = ctx.sessions?.get(parentId);
       if (parentSession) {
         const inherited = resolveAgentForSession(parentSession);
         if (inherited) return { agentDef: inherited.agentDef, inheritedFromParent: true };
+      }
+      const parentAgentId = pendingBindings.get(parentId) ?? store.getAgentIdForSession(parentId);
+      if (parentAgentId) {
+        const def = store.getAgent(parentAgentId);
+        if (def) return { agentDef: def, inheritedFromParent: true };
       }
     }
 
     return undefined;
   };
 
-  const bindAgentRuntime = async (agent: AgentLike): Promise<void> => {
+  const bindAgentRuntime = async (agent: AgentLike, explicitPresetId?: string | null): Promise<void> => {
+    clearLiveAgentHooks(agent);
+    const disposers: (() => void)[] = [];
+
     // 0. If this session is a coordinated Team Chat with a specialist roster, inject the Team roster prompt
     const teamMemberIds = pendingTeamRosters.get(agent.id) ?? store.getTeamRoster(agent.id)?.memberAgentIds;
     if (teamMemberIds && teamMemberIds.length > 0) {
       const sysPrompt = safeService<HostContext["systemPrompt"]>(agent.ctx, "systemPrompt");
-      sysPrompt?.section?.({
+      const offTeam = sysPrompt?.section?.({
         name: "dsh-openshell-agents:team-roster",
         order: 260,
         interpolate: false,
@@ -346,35 +414,40 @@ export async function apply(ctx: HostContext): Promise<() => void> {
           return buildTeamRosterPrompt(members);
         },
       });
+      if (typeof offTeam === "function") disposers.push(offTeam);
     }
 
-    const match = resolveAgentForSession(agent.session);
-    if (!match) return;
+    const match = resolveAgentForSession(agent.session, explicitPresetId);
+    if (!match) {
+      if (disposers.length > 0) liveAgentCleanup.set(agent, disposers);
+      return;
+    }
     const { agentDef: def, inheritedFromParent } = match;
 
-    // Persist binding for workspace-created non-subagent sessions so UI badges & recent list always know the owner
-    if (!inheritedFromParent && !store.getAgentIdForSession(agent.id)) {
+    // Persist session -> agent link for sidebar indicators & recent session lists
+    if (!inheritedFromParent && store.getAgentIdForSession(agent.id) !== def.id) {
       await store.bindSession({
         sessionId: agent.id,
         agentId: def.id,
         kind: "chat",
-        title: `Agent: ${def.name}`,
+        title: def.name,
         createdAt: new Date().toISOString(),
       });
     }
 
-    // 1. Inject Agent persona (for direct Agent sessions; subagent children keep their own delegated role prompt)
+    // 1. Inject specialist runtime & custom instructions
     if (!inheritedFromParent) {
       const agentSysPrompt = safeService<HostContext["systemPrompt"]>(agent.ctx, "systemPrompt");
-      agentSysPrompt?.section?.({
-        name: "dsh-openshell-agents:persona",
+      const offSection = agentSysPrompt?.section?.({
+        name: "dsh-openshell-agents:instructions",
         order: 250,
         interpolate: false,
         text: () => {
           const current = store.getAgent(def.id) ?? def;
-          return buildAgentSystemPrompt(current);
+          return buildAgentRuntimeInstructions(current);
         },
       });
+      if (typeof offSection === "function") disposers.push(offSection);
     }
 
     // 2. Configure sandbox mode & approval policy (OpenShell provides the real container + Landlock + network sandbox)
@@ -392,7 +465,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
     }
 
     if (!def.autoApprove && typeof agent.ctx.on === "function") {
-      agent.ctx.on("tools/pre-execute", async (exec: any, next: () => Promise<any>) => {
+      const offPre = agent.ctx.on("tools/pre-execute", async (exec: any, next: () => Promise<any>) => {
         const latest = store.getAgent(def.id) ?? def;
         if (latest.autoApprove) return next();
         if (MUTATING_TOOLS.has(exec?.name)) {
@@ -404,7 +477,10 @@ export async function apply(ctx: HostContext): Promise<() => void> {
         }
         return next();
       });
+      if (typeof offPre === "function") disposers.push(offPre);
     }
+
+    if (disposers.length > 0) liveAgentCleanup.set(agent, disposers);
 
     // 3. Ensure OpenShell sandbox is running & bind ctx.toolEnvironments to /workspace
     const sbName = sandboxNameFor(def.id);
@@ -433,17 +509,41 @@ export async function apply(ctx: HostContext): Promise<() => void> {
     }
   });
 
+  // React live when user switches the native Agent Preset dropdown on a blank New Session!
+  const offPresetSelected = ctx.on?.("agent-preset/selected", (sessionId: string, presetId: string) => {
+    const liveAgent = ctx.agents?.get(sessionId);
+    if (!liveAgent) return;
+    const selectedAgentId = agentIdFromPreset(presetId);
+    if (selectedAgentId) {
+      void bindAgentRuntime(liveAgent, presetId).catch((err) => {
+        ctx.logger?.error?.("[dsh-openshell-agents] Failed binding switched preset %s on %s: %s", presetId, sessionId, String(err));
+      });
+    } else {
+      // Switched away from an OpenShell Agent preset back to Standard/Creator mode on a blank session
+      clearLiveAgentHooks(liveAgent);
+      void store.unbindSession(sessionId).catch(() => {});
+      const currentSel = ctx.toolEnvironments?.selectionOf(liveAgent.session);
+      if (currentSel?.host?.startsWith("ag-")) {
+        void ctx.toolEnvironments?.set(liveAgent.session, undefined).catch(() => {});
+      }
+    }
+  });
+
   const createBoundSession = async (
     agentDef: AgentDefinition,
     kind: "chat" | "task" | "schedule" | "team",
     title?: string
   ): Promise<{ sessionId: string; agent: AgentLike }> => {
     const sessionController = safeService<SessionControllerLike>(ctx, "sessionController");
-    if (!sessionController) {
-      throw new Error("Session controller is not available yet.");
-    }
-    const ws = await ensureAgentWorkspace(agentDef);
+    if (!sessionController) throw new Error("Session controller is not available yet.");
+
+    const defWs = resolveDefaultHostWorkspace(ctx);
     const sessionId = `agent-${agentDef.id}-${randomUUID().slice(0, 8)}`;
+    const presetId = presetIdForAgent(agentDef.id);
+    if (!presetDisposers.has(agentDef.id)) {
+      await registerPresetForAgent(agentDef);
+    }
+
     pendingBindings.set(sessionId, agentDef.id);
     try {
       await store.bindSession({
@@ -453,14 +553,15 @@ export async function apply(ctx: HostContext): Promise<() => void> {
         title: title || agentDef.name,
         createdAt: new Date().toISOString(),
       });
-      const createReq = ws
-        ? { sessionId, workspaceId: ws.id }
-        : { sessionId, cwd: resolveDefaultHostWorkspace(ctx, store).cwd };
+      const createReq = defWs.workspaceId
+        ? { sessionId, workspaceId: defWs.workspaceId, agentPreset: presetId }
+        : { sessionId, cwd: defWs.cwd, agentPreset: presetId };
       const created = await sessionController.create(createReq);
       const resolved = await sessionController.resolveAgent(created.sessionId);
       if ("error" in resolved) throw resolved.error;
-      const finalTitle = (title || agentDef.name).trim().slice(0, 100);
-      await sessionController.rename({ sessionId: created.sessionId, title: finalTitle }).catch(() => {});
+      if (title && title.trim()) {
+        await sessionController.rename({ sessionId: created.sessionId, title: title.trim().slice(0, 100) }).catch(() => {});
+      }
       return { sessionId: created.sessionId, agent: resolved.agent };
     } finally {
       pendingBindings.delete(sessionId);
@@ -638,6 +739,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
       const sb = sandboxes.get(sbName);
       return {
         ...def,
+        presetId: presetIdForAgent(def.id),
         sandboxName: sbName,
         status: sb ? sb.status : "not-created",
         sandboxPhase: sb?.phase,
@@ -664,7 +766,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
       agents,
       sessionMap,
       providers,
-      defaultWorkspace: resolveDefaultHostWorkspace(ctx, store).cwd,
+      defaultWorkspace: resolveDefaultHostWorkspace(ctx).cwd,
       baseImage: openshell.baseImage,
       openshellHealthy: healthy,
       openshellError: error,
@@ -672,7 +774,6 @@ export async function apply(ctx: HostContext): Promise<() => void> {
   };
 
   // Register collision-free, concurrency-safe tools for discovering & invoking isolated OpenShell specialist Agents.
-  // Note: DSH's built-in subagent control owns `list_agents`, so we use `list_sandbox_agents` and `invoke_sandbox_agent`.
   const offTools: (() => void)[] = [];
   if (ctx.tools?.register) {
     offTools.push(
@@ -745,7 +846,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
       ctx.tools.register({
         name: "invoke_sandbox_agent",
         description:
-          "Delegate a task to a configured specialist Agent inside its own isolated OpenShell sandbox (/workspace with Node 24, Python 3/uv, Go, git, gh, ripgrep). Concurrency-safe: you may call this in parallel across multiple distinct specialist Agents to run a multi-agent team concurrently. Automatically wakes the sandbox, runs to completion in a tracked Session under that Agent's Workspace, and returns its final reply and Session ID.",
+          "Delegate a task to a configured specialist Agent inside its own isolated OpenShell sandbox (/workspace with Node 24, Python 3/uv, Go, git, gh, ripgrep). Concurrency-safe: you may call this in parallel across multiple distinct specialist Agents to run a multi-agent team concurrently. Automatically wakes the sandbox, runs to completion in a tracked Session, and returns its final reply and Session ID.",
         parameters: {
           type: "object",
           properties: {
@@ -881,18 +982,16 @@ export async function apply(ctx: HostContext): Promise<() => void> {
           throw err;
         }
         registerEnvironmentForAgent(agent);
-        await ensureAgentWorkspace(agent).catch((err) => {
-          ctx.logger?.warn?.("[dsh-openshell-agents] Workspace creation warning for %s: %s", agent.id, String(err));
-        });
+        await registerPresetForAgent(agent, store.listAgents().length);
+        notifyPresetsUpdated();
         if (body.startNow) {
           try {
             await openshell.ensureRunning(agent, policyPath);
           } catch (err) {
             unregisterEnvironmentForAgent(agent.id);
-            const removed = await store.deleteAgent(agent.id);
-            if (removed?.workspaceId) {
-              await safeService<WorkspaceRegistryLike>(ctx, "workspaceRegistry")?.delete(removed.workspaceId).catch(() => {});
-            }
+            await unregisterPresetForAgent(agent.id);
+            await store.deleteAgent(agent.id);
+            notifyPresetsUpdated();
             throw err;
           }
         }
@@ -904,13 +1003,11 @@ export async function apply(ctx: HostContext): Promise<() => void> {
       methods: ["POST"],
       fetch: wrapHandler(async (req) => {
         const body = await readJsonBody<UpdateAgentInput>(req);
-        const { agent, policyPath, policyChanged, nameChanged } = await store.updateAgent(body);
+        const { agent, policyPath, policyChanged } = await store.updateAgent(body);
         await openshell.lintPolicy(policyPath);
         registerEnvironmentForAgent(agent);
-        if (nameChanged && agent.workspaceId) {
-          const ws = safeService<WorkspaceRegistryLike>(ctx, "workspaceRegistry")?.get(agent.workspaceId);
-          await ws?.setTitle?.(`Agent: ${agent.name}`).catch(() => {});
-        }
+        await registerPresetForAgent(agent);
+        notifyPresetsUpdated();
         if (policyChanged) {
           await openshell.applyPolicyIfExists(agent.id, policyPath);
         }
@@ -925,13 +1022,12 @@ export async function apply(ctx: HostContext): Promise<() => void> {
         const id = String(body.id ?? "").trim();
         if (!id) throw new Error("Agent id is required.");
         unregisterEnvironmentForAgent(id);
+        await unregisterPresetForAgent(id);
         await openshell.deleteSandbox(id).catch((err) => {
           ctx.logger?.warn?.("[dsh-openshell-agents] Sandbox cleanup warning for %s: %s", id, String(err));
         });
-        const removed = await store.deleteAgent(id);
-        if (removed?.workspaceId) {
-          await safeService<WorkspaceRegistryLike>(ctx, "workspaceRegistry")?.delete(removed.workspaceId).catch(() => {});
-        }
+        await store.deleteAgent(id);
+        notifyPresetsUpdated();
         return { deleted: id, state: await buildStateSnapshot() };
       }, true),
     },
@@ -979,7 +1075,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
         const id = String(body.id ?? "").trim();
         const def = store.getAgent(id);
         if (!def) throw new Error(`Agent "${id}" not found.`);
-        const { sessionId } = await createBoundSession(def, "chat", body.title || `${def.name} Chat`);
+        const { sessionId } = await createBoundSession(def, "chat", body.title);
         if (body.initialPrompt && body.initialPrompt.trim()) {
           const sessionController = safeService<SessionControllerLike>(ctx, "sessionController");
           await sessionController?.prompt(
@@ -992,7 +1088,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
             lifetime.signal
           );
         }
-        return { sessionId, agentId: def.id, state: await buildStateSnapshot() };
+        return { sessionId, agentId: def.id, presetId: presetIdForAgent(def.id), state: await buildStateSnapshot() };
       }, true),
     },
     {
@@ -1026,7 +1122,8 @@ export async function apply(ctx: HostContext): Promise<() => void> {
             createdAt: new Date().toISOString(),
           });
 
-          let createReq: { sessionId: string; workspaceId?: string; cwd?: string };
+          const defWs = resolveDefaultHostWorkspace(ctx);
+          const presetId = leadDef ? presetIdForAgent(leadDef.id) : undefined;
           if (leadDef) {
             await store.bindSession({
               sessionId,
@@ -1035,18 +1132,16 @@ export async function apply(ctx: HostContext): Promise<() => void> {
               title: teamTitle,
               createdAt: new Date().toISOString(),
             });
-            const ws = await ensureAgentWorkspace(leadDef);
-            createReq = ws ? { sessionId, workspaceId: ws.id } : { sessionId, cwd: resolveDefaultHostWorkspace(ctx, store).cwd };
-          } else {
-            const defWs = resolveDefaultHostWorkspace(ctx, store);
-            createReq = defWs.workspaceId ? { sessionId, workspaceId: defWs.workspaceId } : { sessionId, cwd: defWs.cwd };
           }
+
+          const createReq = defWs.workspaceId
+            ? { sessionId, workspaceId: defWs.workspaceId, ...(presetId ? { agentPreset: presetId } : {}) }
+            : { sessionId, cwd: defWs.cwd, ...(presetId ? { agentPreset: presetId } : {}) };
 
           const created = await sessionController.create(createReq);
           const resolved = await sessionController.resolveAgent(created.sessionId);
           if ("error" in resolved) throw resolved.error;
 
-          // Enable DSH's native Agent Teams mode (Shared tasks board + team_task_* + subagent tools)
           const teamSvc = safeService<AgentTeamServiceLike>(ctx, "agentTeams");
           if (teamSvc?.setEnabled) {
             await teamSvc.setEnabled(resolved.agent, true, lifetime.signal);
@@ -1149,7 +1244,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
           title,
           prompt: wrappedPrompt,
           timing,
-          target: { kind: "new", create: { cwd: resolveDefaultHostWorkspace(ctx, store).cwd } },
+          target: { kind: "new", create: { cwd: resolveDefaultHostWorkspace(ctx).cwd } },
         });
         return { task: createdTask, state: await buildStateSnapshot() };
       }, true),
@@ -1223,6 +1318,7 @@ export async function apply(ctx: HostContext): Promise<() => void> {
   return () => {
     lifetime.abort();
     try { offAgentCreated?.(); } catch { /* ignore */ }
+    try { offPresetSelected?.(); } catch { /* ignore */ }
     for (const off of offTools) {
       try { off(); } catch { /* ignore */ }
     }
@@ -1230,6 +1326,10 @@ export async function apply(ctx: HostContext): Promise<() => void> {
       try { off(); } catch { /* ignore */ }
     }
     envDisposers.clear();
+    for (const off of presetDisposers.values()) {
+      void off().catch(() => {});
+    }
+    presetDisposers.clear();
     for (const off of routeDisposers) {
       try { off(); } catch { /* ignore */ }
     }

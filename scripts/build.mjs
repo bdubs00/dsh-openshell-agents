@@ -11,6 +11,7 @@ await build({
     "src/types.ts",
     "src/store.ts",
     "src/policy.ts",
+    "src/preset.ts",
     "src/openshell.ts",
     "src/host-types.ts",
   ],

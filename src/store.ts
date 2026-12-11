@@ -379,6 +379,11 @@ export class AgentStore {
     await this.saveSessions();
   }
 
+  async unbindSession(sessionId: string): Promise<void> {
+    if (!this.sessions.delete(sessionId)) return;
+    await this.saveSessions();
+  }
+
   getTeamRoster(sessionId: string): { memberAgentIds: string[]; title?: string; createdAt: string } | undefined {
     return this.teamRosters.get(sessionId);
   }
